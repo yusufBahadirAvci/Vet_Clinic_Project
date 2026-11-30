@@ -10,4 +10,10 @@ public interface VaccineRepository extends JpaRepository<Vaccine, Long> {
 
     /** Vaccines for the given species plus the ones for all species (target_species NULL). */
     List<Vaccine> findAllByTargetSpeciesOrTargetSpeciesIsNullOrderByName(Species species);
+
+    List<Vaccine> findAllByOrderByName();
+
+    boolean existsByNameIgnoreCase(String name);
+
+    boolean existsByNameIgnoreCaseAndIdNot(String name, Long id);
 }

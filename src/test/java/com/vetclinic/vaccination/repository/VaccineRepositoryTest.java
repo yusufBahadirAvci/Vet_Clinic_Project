@@ -32,4 +32,14 @@ class VaccineRepositoryTest extends AbstractIntegrationTest {
                 .extracting(Vaccine::getName)
                 .containsExactly("Rabies");
     }
+
+    @Test
+    void nameLookupIgnoresCaseAndCanExcludeTheVaccineItself() {
+        Vaccine rabies = vaccineRepository.saveAndFlush(vaccine("Rabies", null));
+
+        assertThat(vaccineRepository.existsByNameIgnoreCase("RABIES")).isTrue();
+        assertThat(vaccineRepository.existsByNameIgnoreCase("Rabies 2")).isFalse();
+        assertThat(vaccineRepository.existsByNameIgnoreCaseAndIdNot("rabies", rabies.getId())).isFalse();
+        assertThat(vaccineRepository.existsByNameIgnoreCaseAndIdNot("rabies", rabies.getId() + 1)).isTrue();
+    }
 }

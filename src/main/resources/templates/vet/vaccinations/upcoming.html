@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Upcoming vaccinations')}"></head>
+<body class="d-flex flex-column min-vh-100">
+<nav th:replace="~{fragments/layout :: navbar}"></nav>
+
+<main class="container py-4 flex-grow-1">
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <h1 class="h3 mb-1">Upcoming vaccinations</h1>
+    <p class="text-muted">Overdue doses and doses due in the next 30 days.</p>
+
+    <p th:if="${#lists.isEmpty(doses)}" class="text-muted">No doses are overdue or due in the next 30 days.</p>
+
+    <div class="table-responsive" th:unless="${#lists.isEmpty(doses)}">
+        <table class="table table-hover align-middle">
+            <thead>
+            <tr>
+                <th scope="col">Due date</th>
+                <th scope="col">Status</th>
+                <th scope="col">Pet</th>
+                <th scope="col">Vaccine</th>
+                <th scope="col">Owner</th>
+                <th scope="col">Contact</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="d : ${doses}">
+                <td class="text-nowrap" th:text="${#temporals.format(d.dueDate, 'dd.MM.yyyy')}">01.01.2026</td>
+                <td>
+                    <span th:if="${d.status.name() == 'OVERDUE'}" class="badge text-bg-danger">Overdue</span>
+                    <span th:if="${d.status.name() == 'DUE_SOON'}" class="badge text-bg-warning">Due soon</span>
+                </td>
+                <td><a th:href="@{/vet/pets/{id}(id=${d.petId})}" th:text="${d.petName}">Max</a></td>
+                <td th:text="${d.vaccineName}">Rabies</td>
+                <td>
+                    <a th:if="${d.ownerId}" th:href="@{/vet/owners/{id}(id=${d.ownerId})}" th:text="${d.ownerName}">Ayşe Demir</a>
+                    <span th:unless="${d.ownerId}" class="badge text-bg-warning">No owner</span>
+                </td>
+                <td>
+                    <div th:if="${d.ownerEmail}" th:text="${d.ownerEmail}">ayse@example.com</div>
+                    <div th:if="${d.ownerPhone}" th:text="${d.ownerPhone}">+905321234567</div>
+                    <span th:if="${d.ownerEmail == null and d.ownerPhone == null}">–</span>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

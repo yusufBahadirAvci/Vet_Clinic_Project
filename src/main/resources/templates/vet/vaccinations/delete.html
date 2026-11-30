@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Delete vaccination')}"></head>
+<body class="d-flex flex-column min-vh-100">
+<nav th:replace="~{fragments/layout :: navbar}"></nav>
+
+<main class="container py-4 flex-grow-1">
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <h1 class="h3 mb-3">Delete vaccination</h1>
+    <div class="alert alert-warning" role="alert">
+        Do you want to delete this record? This cannot be undone.
+    </div>
+
+    <dl class="row">
+        <dt class="col-sm-3">Pet</dt>
+        <dd class="col-sm-9" th:text="${vaccination.petName}">Max</dd>
+        <dt class="col-sm-3">Vaccine</dt>
+        <dd class="col-sm-9" th:text="${vaccination.vaccineName}">Rabies</dd>
+        <dt class="col-sm-3">Date given</dt>
+        <dd class="col-sm-9" th:text="${#temporals.format(vaccination.administeredAt, 'dd.MM.yyyy')}">01.01.2026</dd>
+        <dt class="col-sm-3">Next due date</dt>
+        <dd class="col-sm-9" th:text="${vaccination.nextDueDate != null} ? ${#temporals.format(vaccination.nextDueDate, 'dd.MM.yyyy')} : '–'">01.01.2027</dd>
+        <dt class="col-sm-3">Veterinarian</dt>
+        <dd class="col-sm-9" th:text="${vaccination.vetName}">Dr. Vet</dd>
+        <dt class="col-sm-3">Lot number</dt>
+        <dd class="col-sm-9" th:text="${vaccination.lotNumber} ?: '–'">LOT-1</dd>
+    </dl>
+
+    <form method="post" th:action="@{/vet/vaccinations/{id}/delete(id=${vaccination.id})}" class="d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-danger">Delete</button>
+        <a class="btn btn-outline-secondary" th:href="@{/vet/pets/{id}(id=${vaccination.petId})}">Cancel</a>
+    </form>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

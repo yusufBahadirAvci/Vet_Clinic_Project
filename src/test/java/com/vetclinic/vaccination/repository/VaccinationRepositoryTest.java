@@ -101,6 +101,21 @@ class VaccinationRepositoryTest extends AbstractIntegrationTest {
         assertThat(vaccinationRepository.countPetsDueBetween(TODAY, TODAY.plusDays(7))).isEqualTo(2);
     }
 
+    @Test
+    void latestDoseQueriesSkipSupersededDosesAndSortByDueDate() {
+        Pet ownerless = petRepository.save(pet("Buddy", Species.DOG, null));
+        Vaccination superseded = save(max, TODAY.minusDays(400), TODAY.minusDays(35));
+        Vaccination dueSoon = save(max, TODAY.minusDays(35), TODAY.plusDays(30));
+        Vaccination overdue = save(ownerless, TODAY.minusDays(370), TODAY.minusDays(5));
+        save(luna, TODAY.minusDays(330), TODAY.plusDays(31));
+        vaccinationRepository.flush();
+
+        assertThat(vaccinationRepository.findLatestDosesDueUntil(TODAY.plusDays(30)))
+                .containsExactly(overdue, dueSoon);
+        assertThat(vaccinationRepository.findLatestDoseIdsByPetId(max.getId()))
+                .containsExactly(dueSoon.getId()).doesNotContain(superseded.getId());
+    }
+
     private Vaccination save(Pet pet, LocalDate administeredAt, LocalDate nextDueDate) {
         return save(pet, rabies, administeredAt, nextDueDate);
     }

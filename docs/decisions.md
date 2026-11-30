@@ -77,3 +77,15 @@
 - **Date:** 2026-10-31
 - **Decision:** Privacy notice route is `/privacy` instead of `/kvkk` (English-only rule). The template is `templates/privacy.html`.
 - **Rationale:** `CLAUDE.md` requires everything, including URLs, to be in English; `/kvkk` is a Turkish acronym.
+
+## 14. Vaccination record rules
+
+- **Date:** 2026-11-30
+- **Decision:**
+  - The date given cannot be in the future or before the pet's birth date; the next due date cannot be before the date given.
+  - **Blank next due date:** when adding a record it is calculated (date given + repeat interval); when editing it stays blank and means "no further dose".
+  - A next due date entered for a single-dose vaccine is a field error.
+  - An existing record stays editable after the catalog changes: the species check is skipped while its vaccine is unchanged, and the single-dose check while its vaccine and next due date are unchanged.
+  - Changing the next due date clears `reminder_sent_at`. Editing never changes `vet_id`.
+  - The latest-dose rule (decision 12) is one JPQL condition, `VaccinationRepository.IS_LATEST_DOSE`, shared by the dashboard count, the vet's timeline and the upcoming list. `VaccinationStatusCalculator.DUE_SOON_DAYS` is public so the upcoming list uses the same 30 days as the badges.
+- **Rationale:** a wrong date is reported instead of silently dropped or replaced, old records can always be corrected, and the owner is reminded again when the date moves.

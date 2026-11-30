@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Fields shared by the add and edit forms. Use inside a form with th:object="${vaccinationForm}". -->
+<div th:fragment="fields(options, blankHint)" class="row g-3">
+    <div class="col-12 col-md-4">
+        <label for="vaccineId" class="form-label">Vaccine</label>
+        <select class="form-select" th:field="*{vaccineId}" th:errorclass="is-invalid" required>
+            <option value="">Select…</option>
+            <option th:each="o : ${options}" th:value="${o.id}" th:text="${o.name}"
+                    th:attr="data-repeat-days=${o.repeatIntervalDays}">Rabies</option>
+        </select>
+        <div class="invalid-feedback" th:errors="*{vaccineId}"></div>
+    </div>
+    <div class="col-12 col-sm-6 col-md-4">
+        <label for="administeredAt" class="form-label">Date given</label>
+        <input type="date" class="form-control" th:field="*{administeredAt}" th:errorclass="is-invalid" required>
+        <div class="invalid-feedback" th:errors="*{administeredAt}"></div>
+    </div>
+    <div class="col-12 col-sm-6 col-md-4">
+        <label for="nextDueDate" class="form-label">Next due date</label>
+        <input type="date" class="form-control" th:field="*{nextDueDate}" th:errorclass="is-invalid">
+        <div class="invalid-feedback" th:errors="*{nextDueDate}"></div>
+        <div class="form-text" th:text="${blankHint}">Hint</div>
+    </div>
+    <div class="col-12 col-md-4">
+        <label for="lotNumber" class="form-label">Lot number <span class="text-muted">(optional)</span></label>
+        <input type="text" class="form-control" th:field="*{lotNumber}" th:errorclass="is-invalid" maxlength="40"
+               autocomplete="off">
+        <div class="invalid-feedback" th:errors="*{lotNumber}"></div>
+    </div>
+    <div class="col-12 col-md-8">
+        <label for="notes" class="form-label">Notes <span class="text-muted">(optional)</span></label>
+        <textarea class="form-control" th:field="*{notes}" th:errorclass="is-invalid" rows="2"
+                  maxlength="500"></textarea>
+        <div class="invalid-feedback" th:errors="*{notes}"></div>
+    </div>
+</div>
+</body>
+</html>
