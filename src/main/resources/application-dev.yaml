@@ -2,3 +2,9 @@ spring:
   flyway:
     # Schema + demo data
     locations: classpath:db/migration,classpath:db/seed
+
+vetclinic:
+  reminders:
+    # The daily 09:00 job would silently mark the demo vaccinations as reminded and spoil the "Send vaccination
+    # reminders now" demo button. Set REMINDERS_ENABLED=true to try the schedule.
+    enabled: ${REMINDERS_ENABLED:false}

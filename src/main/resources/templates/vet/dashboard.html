@@ -12,6 +12,9 @@
         <div class="d-flex flex-wrap gap-2">
             <a class="btn btn-success" th:href="@{/vet/owners/new}">Add owner</a>
             <a class="btn btn-outline-success" th:href="@{/vet/pets/new}">Add pet</a>
+            <form th:action="@{/vet/reminders/run}" method="post" class="d-inline">
+                <button type="submit" class="btn btn-outline-secondary" id="run-reminders">Send vaccination reminders now</button>
+            </form>
         </div>
     </div>
 
