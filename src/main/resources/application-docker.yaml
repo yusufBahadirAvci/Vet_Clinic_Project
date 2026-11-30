@@ -14,3 +14,6 @@ vetclinic:
       # Behind Docker's network every request can appear to come from one address (the gateway),
       # so a per-address limit would lock everybody out. Per-contact limits stay on.
       enabled: false
+  reminders:
+    # Same reason as in the dev profile: the demo data must still be due when the vet presses the button.
+    enabled: ${REMINDERS_ENABLED:false}

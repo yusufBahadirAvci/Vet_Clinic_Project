@@ -5,6 +5,9 @@ spring:
     locations: classpath:db/migration
 
 vetclinic:
+  reminders:
+    # No scheduled run during tests; tests call the job directly.
+    enabled: false
   notification:
     # Tests read the outbox right after a request, so the message is sent before the call returns.
     async: false

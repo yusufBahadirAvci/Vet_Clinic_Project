@@ -37,3 +37,8 @@ logging:
     # On a unique-key violation Hibernate logs the database detail, which quotes the row
     # ("Key (email)=(...) already exists"). GlobalExceptionHandler logs those errors by class name only.
     org.hibernate.orm.jdbc.error: "OFF"
+
+vetclinic:
+  app:
+    # Public address of the site, used for the links in e-mails and SMS. Set APP_BASE_URL in a real deployment.
+    base-url: ${APP_BASE_URL:http://localhost:8080}
