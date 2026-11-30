@@ -1,5 +1,8 @@
-package com.vetclinic.auth;
+package com.vetclinic.auth.web;
 
+import com.vetclinic.auth.AppUserPrincipalTest;
+import com.vetclinic.auth.SecurityConfig;
+import com.vetclinic.auth.SessionLoginService;
 import com.vetclinic.user.domain.Role;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

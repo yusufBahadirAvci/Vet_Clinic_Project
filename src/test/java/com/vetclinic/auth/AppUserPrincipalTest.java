@@ -7,7 +7,7 @@ import org.springframework.security.core.GrantedAuthority;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class AppUserPrincipalTest {
+public class AppUserPrincipalTest {
 
     @Test
     void mapsUserFieldsAndRoleAuthority() {
@@ -25,6 +25,11 @@ class AppUserPrincipalTest {
     }
 
     @Test
+    void keepsTheRoleAsAnEnum() {
+        assertThat(AppUserPrincipal.from(user(7L, "Dr. Elif Yilmaz", Role.VET, true)).getRole()).isEqualTo(Role.VET);
+    }
+
+    @Test
     void ownerGetsOwnerAuthorityAndInactiveUserIsDisabled() {
         AppUserPrincipal principal = AppUserPrincipal.from(user(1L, "Ayse Demir", Role.OWNER, false));
 
@@ -33,7 +38,7 @@ class AppUserPrincipalTest {
         assertThat(principal.isEnabled()).isFalse();
     }
 
-    static User user(Long id, String name, Role role, boolean active) {
+    public static User user(Long id, String name, Role role, boolean active) {
         User user = new User();
         user.setId(id);
         user.setFullName(name);

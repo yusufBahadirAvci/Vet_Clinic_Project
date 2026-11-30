@@ -28,7 +28,8 @@
             </form>
 
             <form th:action="@{/login/resend}" method="post" class="mt-3 text-center">
-                <button type="submit" class="btn btn-link">Send a new code</button>
+                <button type="submit" id="resend-button" class="btn btn-link"
+                        th:attr="data-wait-seconds=${resendWaitSeconds}">Send a new code</button>
             </form>
             <p class="text-center"><a th:href="@{/login}">Use a different e-mail or number</a></p>
         </div>
@@ -36,5 +37,6 @@
 </main>
 
 <footer th:replace="~{fragments/layout :: footer}"></footer>
+<script defer th:src="@{/js/resend-countdown.js}"></script>
 </body>
 </html>

@@ -9,7 +9,8 @@ class LogMaskerTest {
     @Test
     void masksEmail() {
         assertThat(LogMasker.maskEmail("ceylin@gmail.com")).isEqualTo("c*****@gmail.com");
-        assertThat(LogMasker.maskEmail("a@b.com")).isEqualTo("a@b.com");
+        assertThat(LogMasker.maskEmail("a@b.com")).isEqualTo("*@b.com");
+        assertThat(LogMasker.maskEmail("a@example.com")).isEqualTo("*@example.com");
         assertThat(LogMasker.maskEmail("ab@b.com")).isEqualTo("a*@b.com");
     }
 

@@ -23,7 +23,7 @@
         <div class="d-flex flex-wrap gap-2">
             <a class="btn btn-outline-success" th:href="@{/vet/owners/{id}/edit(id=${owner.id})}">Edit</a>
             <form th:if="${owner.active}" th:action="@{/vet/owners/{id}/deactivate(id=${owner.id})}" method="post"
-                  onsubmit="return confirm('Deactivate this owner? They will no longer be able to log in.');">
+                  data-confirm="Deactivate this owner? They will no longer be able to log in.">
                 <button type="submit" class="btn btn-outline-danger">Deactivate</button>
             </form>
             <form th:unless="${owner.active}" th:action="@{/vet/owners/{id}/reactivate(id=${owner.id})}" method="post">

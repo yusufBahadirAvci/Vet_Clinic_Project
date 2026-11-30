@@ -10,6 +10,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -38,6 +39,20 @@ class SessionLoginServiceTest {
                 .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
         assertThat(saved).isNotNull();
         assertThat(saved.getAuthentication().getPrincipal()).isEqualTo(auth.getPrincipal());
+    }
+
+    @Test
+    void issuesANewCsrfTokenAfterLogin() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        HttpSessionCsrfTokenRepository csrfRepository = new HttpSessionCsrfTokenRepository();
+        csrfRepository.saveToken(csrfRepository.generateToken(request), request, response);
+        String tokenBeforeLogin = csrfRepository.loadToken(request).getToken();
+
+        service.loginAs(AppUserPrincipalTest.user(5L, "Ayse Demir", Role.OWNER, true), request, response);
+
+        String tokenAfterLogin = csrfRepository.loadToken(request).getToken();
+        assertThat(tokenAfterLogin).isNotNull().isNotEqualTo(tokenBeforeLogin);
     }
 
     @Test

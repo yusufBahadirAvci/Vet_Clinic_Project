@@ -89,3 +89,9 @@
   - Changing the next due date clears `reminder_sent_at`. Editing never changes `vet_id`.
   - The latest-dose rule (decision 12) is one JPQL condition, `VaccinationRepository.IS_LATEST_DOSE`, shared by the dashboard count, the vet's timeline and the upcoming list. `VaccinationStatusCalculator.DUE_SOON_DAYS` is public so the upcoming list uses the same 30 days as the badges.
 - **Rationale:** a wrong date is reported instead of silently dropped or replaced, old records can always be corrected, and the owner is reminded again when the date moves.
+
+## 15. OTP rate limits are kept in memory
+
+- **Date:** 2026-11-30
+- **Decision:** the per-contact limits (60 s between codes, max 5 per hour), the wrong-code lockout and the per-IP limits are kept in an in-memory, thread-safe store (OtpRateLimiter, ConcurrentHashMap with atomic updates), not in the database. Per-IP limits can be turned off by configuration and are disabled in the docker profile.
+- **Rationale:** an atomic in-memory store makes the check and the record one step, so parallel requests cannot bypass the limit, and registered and unregistered contacts are limited the same way without a new table or migration. The trade-off: limits reset when the application restarts and do not work across several instances; a shared store (database table or Redis) would be needed for that. In Docker all requests can appear to come from one IP, so per-IP limits there would lock the demo.

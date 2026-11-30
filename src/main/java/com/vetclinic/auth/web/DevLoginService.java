@@ -1,4 +1,4 @@
-package com.vetclinic.auth;
+package com.vetclinic.auth.web;
 
 import com.vetclinic.common.exception.NotFoundException;
 import com.vetclinic.user.domain.User;

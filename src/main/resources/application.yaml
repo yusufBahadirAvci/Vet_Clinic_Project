@@ -1,3 +1,11 @@
+server:
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        http-only: true
+        same-site: lax
+
 spring:
   application:
     name: vetclinic
@@ -10,6 +18,11 @@ spring:
   mail:
     host: localhost
     port: 1025
+    properties:
+      # A stuck mail server must not hold a sender thread for minutes.
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   flyway:
     enabled: true
     # Schema only. The dev (and later docker) profile adds classpath:db/seed.
@@ -18,3 +31,9 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+
+logging:
+  level:
+    # On a unique-key violation Hibernate logs the database detail, which quotes the row
+    # ("Key (email)=(...) already exists"). GlobalExceptionHandler logs those errors by class name only.
+    org.hibernate.orm.jdbc.error: "OFF"

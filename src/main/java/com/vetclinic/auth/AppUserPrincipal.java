@@ -1,5 +1,6 @@
 package com.vetclinic.auth;
 
+import com.vetclinic.user.domain.Role;
 import com.vetclinic.user.domain.User;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -20,10 +21,10 @@ public class AppUserPrincipal implements UserDetails {
 
     private final Long id;
     private final String displayName;
-    private final String role;
+    private final Role role;
     private final boolean active;
 
-    public AppUserPrincipal(Long id, String displayName, String role, boolean active) {
+    public AppUserPrincipal(Long id, String displayName, Role role, boolean active) {
         this.id = id;
         this.displayName = displayName;
         this.role = role;
@@ -31,7 +32,7 @@ public class AppUserPrincipal implements UserDetails {
     }
 
     public static AppUserPrincipal from(User user) {
-        return new AppUserPrincipal(user.getId(), user.getFullName(), user.getRole().name(), user.isActive());
+        return new AppUserPrincipal(user.getId(), user.getFullName(), user.getRole(), user.isActive());
     }
 
     public Long getId() {
@@ -42,9 +43,13 @@ public class AppUserPrincipal implements UserDetails {
         return displayName;
     }
 
+    public Role getRole() {
+        return role;
+    }
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(new SimpleGrantedAuthority("ROLE_" + role));
+        return List.of(new SimpleGrantedAuthority("ROLE_" + role.name()));
     }
 
     @Override

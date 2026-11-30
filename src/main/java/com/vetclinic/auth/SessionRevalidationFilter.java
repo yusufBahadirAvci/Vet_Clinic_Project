@@ -29,6 +29,13 @@ public class SessionRevalidationFilter extends OncePerRequestFilter {
         this.loginUrl = loginUrl;
     }
 
+    /** Static files need no database lookup. */
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String path = request.getServletPath();
+        return path.startsWith("/css/") || path.startsWith("/js/") || path.startsWith("/images/");
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
@@ -49,8 +56,7 @@ public class SessionRevalidationFilter extends OncePerRequestFilter {
     private boolean stillValid(AppUserPrincipal principal) {
         return userRepository.findById(principal.getId())
                 .filter(User::isActive)
-                .filter(u -> principal.getAuthorities().stream()
-                        .anyMatch(a -> a.getAuthority().equals("ROLE_" + u.getRole().name())))
+                .filter(u -> u.getRole() == principal.getRole())
                 .isPresent();
     }
 }

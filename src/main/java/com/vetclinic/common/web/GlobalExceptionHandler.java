@@ -4,6 +4,7 @@ import java.net.URI;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -41,6 +42,18 @@ public class GlobalExceptionHandler {
                                        RedirectAttributes redirectAttributes) {
         redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
         return "redirect:" + sameSiteRefererPath(request);
+    }
+
+    /**
+     * The message of a data-integrity error quotes the rejected row, for example
+     * {@code Key (email)=(someone@example.com) already exists}. It is never logged and no stack trace is printed,
+     * because the trace repeats the message. Only the class name is kept.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ModelAndView handleDataIntegrity(DataIntegrityViolationException e, HttpServletRequest request) {
+        log.error("Data integrity error on {} {}: {}", request.getMethod(), request.getRequestURI(),
+                e.getClass().getSimpleName());
+        return new ModelAndView("error/500", HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
     /** Lets Spring Security answer with the login redirect or the 403 page. */

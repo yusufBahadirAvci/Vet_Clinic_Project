@@ -63,18 +63,44 @@ class OtpCodeRepositoryTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void countByDestinationAndCreatedAtAfterCountsOnlyRecentCodesForThatDestination() {
-        OtpCode old = save(DESTINATION);
-        OtpCode recent1 = save(DESTINATION);
-        OtpCode recent2 = save(DESTINATION);
-        OtpCode otherDestination = save("+905321234567");
+    void takeAttemptCountsUpToTheLimitAndThenRefuses() {
+        OtpCode code = save(DESTINATION);
         otpCodeRepository.flush();
-        setCreatedAt(old, NOW.minusMinutes(20));
-        setCreatedAt(recent1, NOW.minusMinutes(5));
-        setCreatedAt(recent2, NOW.minusMinutes(1));
-        setCreatedAt(otherDestination, NOW.minusMinutes(1));
 
-        assertThat(otpCodeRepository.countByDestinationAndCreatedAtAfter(DESTINATION, NOW.minusMinutes(15))).isEqualTo(2);
+        for (int i = 1; i <= 5; i++) {
+            assertThat(otpCodeRepository.takeAttempt(code.getId(), 5)).isEqualTo(1);
+            assertThat(storedAttempts(code)).isEqualTo(i);
+        }
+        assertThat(otpCodeRepository.takeAttempt(code.getId(), 5)).isZero();
+        assertThat(storedAttempts(code)).isEqualTo(5);
+    }
+
+    @Test
+    void takeAttemptOnlyTouchesTheGivenCode() {
+        OtpCode first = save(DESTINATION);
+        OtpCode second = save(DESTINATION);
+        otpCodeRepository.flush();
+
+        otpCodeRepository.takeAttempt(first.getId(), 5);
+
+        assertThat(storedAttempts(first)).isEqualTo(1);
+        assertThat(storedAttempts(second)).isZero();
+    }
+
+    @Test
+    void markUsedWorksOnlyOnce() {
+        OtpCode code = save(DESTINATION);
+        otpCodeRepository.flush();
+
+        assertThat(otpCodeRepository.markUsed(code.getId(), NOW)).isEqualTo(1);
+        assertThat(otpCodeRepository.markUsed(code.getId(), NOW.plusMinutes(1))).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT used_at FROM otp_codes WHERE id = ?",
+                java.sql.Timestamp.class, code.getId()).toInstant()).isEqualTo(NOW.toInstant());
+    }
+
+    private int storedAttempts(OtpCode code) {
+        return jdbcTemplate.queryForObject("SELECT attempt_count FROM otp_codes WHERE id = ?", Integer.class,
+                code.getId());
     }
 
     private OtpCode save(String destination) {
