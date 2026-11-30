@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Edit vaccination')}"></head>
+<body class="d-flex flex-column min-vh-100">
+<nav th:replace="~{fragments/layout :: navbar}"></nav>
+
+<main class="container py-4 flex-grow-1">
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <h1 class="h3 mb-1">Edit vaccination</h1>
+    <p class="text-muted">
+        <a th:href="@{/vet/pets/{id}(id=${vaccination.petId})}" th:text="${vaccination.petName}">Max</a>
+        · given by <span th:text="${vaccination.vetName}">Dr. Vet</span>
+    </p>
+
+    <form th:object="${vaccinationForm}" method="post" novalidate data-vaccination-form
+          th:action="@{/vet/vaccinations/{id}/edit(id=${vaccination.id})}">
+        <div th:replace="~{vet/vaccinations/_fields :: fields(${vaccineOptions}, 'Leave blank if no further dose is needed.')}"></div>
+        <div class="d-flex flex-wrap gap-2 mt-4">
+            <button type="submit" class="btn btn-success">Save</button>
+            <a class="btn btn-outline-secondary" th:href="@{/vet/pets/{id}(id=${vaccination.petId})}">Cancel</a>
+        </div>
+    </form>
+</main>
+
+<script th:src="@{/js/vaccination-form.js}" defer></script>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

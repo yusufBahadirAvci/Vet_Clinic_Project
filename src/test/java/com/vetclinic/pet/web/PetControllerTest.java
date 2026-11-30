@@ -4,6 +4,10 @@ import com.vetclinic.auth.SecurityConfig;
 import com.vetclinic.common.exception.FieldValidationException;
 import com.vetclinic.common.exception.NotFoundException;
 import com.vetclinic.pet.service.PetService;
+import com.vetclinic.vaccination.service.VaccinationService;
+import com.vetclinic.vaccination.web.PetVaccinations;
+import com.vetclinic.vaccination.web.VaccinationForm;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
@@ -47,6 +51,15 @@ class PetControllerTest {
 
     @MockitoBean
     private PetService petService;
+
+    @MockitoBean
+    private VaccinationService vaccinationService;
+
+    @BeforeEach
+    void petHasNoVaccinations() {
+        when(vaccinationService.getPetVaccinations(any())).thenReturn(new PetVaccinations(List.of(), List.of()));
+        when(vaccinationService.newForm()).thenReturn(new VaccinationForm());
+    }
 
     @Test
     void futureBirthDateIsShownOnTheBirthDateField() throws Exception {

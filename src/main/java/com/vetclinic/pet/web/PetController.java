@@ -5,6 +5,7 @@ import com.vetclinic.common.web.EnumLabels;
 import com.vetclinic.pet.domain.Gender;
 import com.vetclinic.pet.domain.Species;
 import com.vetclinic.pet.service.PetService;
+import com.vetclinic.vaccination.service.VaccinationService;
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -30,9 +31,11 @@ public class PetController {
     private static final String FORM_VIEW = "vet/pets/form";
 
     private final PetService petService;
+    private final VaccinationService vaccinationService;
 
-    public PetController(PetService petService) {
+    public PetController(PetService petService, VaccinationService vaccinationService) {
         this.petService = petService;
+        this.vaccinationService = vaccinationService;
     }
 
     @ModelAttribute("speciesOptions")
@@ -72,6 +75,8 @@ public class PetController {
     @GetMapping("/{id:\\d{1,18}}")
     public String detail(@PathVariable Long id, Model model) {
         model.addAttribute("pet", petService.getDetails(id));
+        model.addAttribute("vaccinations", vaccinationService.getPetVaccinations(id));
+        model.addAttribute("vaccinationForm", vaccinationService.newForm());
         return "vet/pets/detail";
     }
 

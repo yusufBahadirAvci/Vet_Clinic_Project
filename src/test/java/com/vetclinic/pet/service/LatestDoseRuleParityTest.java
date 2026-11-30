@@ -13,6 +13,9 @@ import com.vetclinic.vaccination.domain.Vaccination;
 import com.vetclinic.vaccination.domain.Vaccine;
 import com.vetclinic.vaccination.repository.VaccinationRepository;
 import com.vetclinic.vaccination.repository.VaccineRepository;
+import com.vetclinic.vaccination.service.VaccinationService;
+import com.vetclinic.vaccination.web.PetVaccinations;
+import com.vetclinic.vaccination.web.UpcomingVaccination;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,8 +33,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * "Only the latest dose per vaccine counts" is implemented twice: in {@link PetProfileFacade} (owner portal)
- * and in {@code VaccinationRepository.countPetsDueBetween} (vet dashboard). Both run here on the same data and
- * must agree on which pets have a current dose that is due soon.
+ * and in {@code VaccinationRepository.IS_LATEST_DOSE} (vet dashboard, vet timeline, upcoming list). All of them run
+ * here on the same data and must agree.
  */
 @Transactional
 class LatestDoseRuleParityTest extends AbstractIntegrationTest {
@@ -91,6 +94,29 @@ class LatestDoseRuleParityTest extends AbstractIntegrationTest {
 
         assertThat(dueSoonInPortal).containsExactlyInAnyOrder("Both", "LastDay");
         assertThat(dueInDashboard).isEqualTo(dueSoonInPortal.size());
+
+        VaccinationService vaccinationService = new VaccinationService(vaccinationRepository, vaccineRepository,
+                petRepository, null, new VaccinationStatusCalculator(clock), clock);
+        for (Pet p : pets) {
+            List<Row> portal = facade.profileOf(p.getId(), owner.getId()).timeline().stream()
+                    .map(e -> new Row(e.vaccineName(), e.nextDueDate(), e.status(), e.current())).toList();
+            List<Row> vetTimeline = vaccinationService.getPetVaccinations(p.getId()).timeline().stream()
+                    .map((PetVaccinations.Entry e) ->
+                            new Row(e.vaccineName(), e.nextDueDate(), e.status(), e.current())).toList();
+            assertThat(vetTimeline).as(p.getName()).isEqualTo(portal);
+        }
+
+        List<String> attentionInPortal = pets.stream()
+                .flatMap(p -> facade.profileOf(p.getId(), owner.getId()).upcomingDoses().stream()
+                        .map(e -> p.getName() + " " + e.vaccineName() + " " + e.nextDueDate()))
+                .toList();
+        List<UpcomingVaccination> upcoming = vaccinationService.listUpcoming();
+        assertThat(upcoming).extracting(u -> u.petName() + " " + u.vaccineName() + " " + u.dueDate())
+                .containsExactlyInAnyOrderElementsOf(attentionInPortal);
+        assertThat(upcoming.getFirst().petName()).isEqualTo("Overdue");
+    }
+
+    private record Row(String vaccine, LocalDate nextDueDate, VaccinationStatus status, boolean current) {
     }
 
     private Pet newPet(String name, User owner) {

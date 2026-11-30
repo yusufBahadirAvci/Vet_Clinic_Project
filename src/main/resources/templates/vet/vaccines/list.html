@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Vaccines')}"></head>
+<body class="d-flex flex-column min-vh-100">
+<nav th:replace="~{fragments/layout :: navbar}"></nav>
+
+<main class="container py-4 flex-grow-1">
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h1 class="h3 mb-0">Vaccines</h1>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-success" th:href="@{/vet/vaccinations/upcoming}">Upcoming vaccinations</a>
+            <a class="btn btn-success" th:href="@{/vet/vaccines/new}">Add vaccine</a>
+        </div>
+    </div>
+
+    <p th:if="${#lists.isEmpty(vaccines)}" class="text-muted">No vaccines in the catalog yet.</p>
+
+    <div class="table-responsive" th:unless="${#lists.isEmpty(vaccines)}">
+        <table class="table table-hover align-middle">
+            <thead>
+            <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Species</th>
+                <th scope="col">Repeat interval</th>
+                <th scope="col">Description</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="v : ${vaccines}">
+                <td th:text="${v.name}">Rabies</td>
+                <td th:text="${v.species}">All</td>
+                <td class="text-nowrap">
+                    <span th:if="${v.repeatIntervalDays == null}">Single dose</span>
+                    <span th:unless="${v.repeatIntervalDays == null}"
+                          th:text="${v.repeatIntervalDays} + (${v.repeatIntervalDays == 1} ? ' day' : ' days')">365 days</span>
+                </td>
+                <td class="small text-muted" th:text="${v.description} ?: '–'">Description</td>
+                <td class="text-end">
+                    <a class="btn btn-sm btn-outline-success" th:href="@{/vet/vaccines/{id}/edit(id=${v.id})}"
+                       th:attr="aria-label=|Edit ${v.name}|">Edit</a>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>
