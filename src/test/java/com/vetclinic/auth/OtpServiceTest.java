@@ -95,7 +95,7 @@ class OtpServiceTest {
     void setUp() {
         // Runnable::run sends at once on the calling thread, so the tests can see the message.
         service = new OtpService(otpCodeRepository, userRepository, new ContactNormalizer(), codeGenerator,
-                passwordEncoder, new AsyncNotificationDispatcher(notificationService, Runnable::run), clock);
+                passwordEncoder, new AsyncNotificationDispatcher(notificationService, Runnable::run, Runnable::run), clock);
 
         user = new User();
         user.setId(7L);
@@ -356,7 +356,7 @@ class OtpServiceTest {
     void theRequestOnlyQueuesTheSend() {
         List<Runnable> queue = new ArrayList<>();
         OtpService queued = new OtpService(otpCodeRepository, userRepository, new ContactNormalizer(), codeGenerator,
-                passwordEncoder, new AsyncNotificationDispatcher(notificationService, queue::add), clock);
+                passwordEncoder, new AsyncNotificationDispatcher(notificationService, queue::add, queue::add), clock);
 
         queued.requestCode(EMAIL);
 

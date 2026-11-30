@@ -1,5 +1,7 @@
 package com.vetclinic.auth;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -19,8 +21,9 @@ import java.util.concurrent.atomic.AtomicReference;
  *   <li><b>Per contact</b> (normalized e-mail or phone): at least {@link #MIN_INTERVAL} between two codes, at
  *       most {@link #MAX_PER_WINDOW} codes per {@link #WINDOW}, and at most {@link #MAX_FAILED_ATTEMPTS} wrong
  *       codes until the next code is issued.</li>
- *   <li><b>Per client address</b>: at most {@link #IP_MAX_CODE_REQUESTS} code requests and
- *       {@link #IP_MAX_VERIFY_ATTEMPTS} verify attempts per {@link #IP_WINDOW}, over all contacts.</li>
+ *   <li><b>Per client address</b>: at most 10 code requests and 30 verify
+ *       attempts per {@link #IP_WINDOW} by default, over all contacts. The numbers and an on/off switch are set with
+ *       {@code vetclinic.rate-limit.per-ip.*} (off in the docker profile, where every request can share one address).</li>
  * </ul>
  * Every change goes through {@link ConcurrentHashMap#compute}, so parallel requests cannot slip past a limit.
  * The entries are immutable records that are replaced, never edited. Expired entries are removed by a sweep that
@@ -90,11 +93,26 @@ public class OtpRateLimiter {
     }
 
     private final Clock clock;
+    private final boolean perIpEnabled;
+    private final int ipMaxCodeRequests;
+    private final int ipMaxVerifyAttempts;
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
     private final AtomicLong lastSweepMillis = new AtomicLong();
 
+    /** Per-address limits on, with the default numbers. */
     public OtpRateLimiter(Clock clock) {
+        this(clock, true, IP_MAX_CODE_REQUESTS, IP_MAX_VERIFY_ATTEMPTS);
+    }
+
+    @Autowired
+    public OtpRateLimiter(Clock clock,
+                          @Value("${vetclinic.rate-limit.per-ip.enabled:true}") boolean perIpEnabled,
+                          @Value("${vetclinic.rate-limit.per-ip.max-code-requests:10}") int ipMaxCodeRequests,
+                          @Value("${vetclinic.rate-limit.per-ip.max-verify-attempts:30}") int ipMaxVerifyAttempts) {
         this.clock = clock;
+        this.perIpEnabled = perIpEnabled;
+        this.ipMaxCodeRequests = ipMaxCodeRequests;
+        this.ipMaxVerifyAttempts = ipMaxVerifyAttempts;
     }
 
     // ---- code requests per contact ----
@@ -180,15 +198,18 @@ public class OtpRateLimiter {
 
     /** Counts a code request (POST /login or /login/resend) from this address. */
     public Decision tryAcquireCodeRequestFromAddress(String address) {
-        return tryAcquireAddress(IP_CODE_REQUESTS + address, IP_MAX_CODE_REQUESTS);
+        return tryAcquireAddress(IP_CODE_REQUESTS + address, ipMaxCodeRequests);
     }
 
     /** Counts a verify attempt (POST /login/verify) from this address. */
     public Decision tryAcquireVerifyFromAddress(String address) {
-        return tryAcquireAddress(IP_VERIFY_ATTEMPTS + address, IP_MAX_VERIFY_ATTEMPTS);
+        return tryAcquireAddress(IP_VERIFY_ATTEMPTS + address, ipMaxVerifyAttempts);
     }
 
     private Decision tryAcquireAddress(String key, int max) {
+        if (!perIpEnabled) {
+            return Decision.allow();
+        }
         Instant now = clock.instant();
         if (isFull(key, now)) {
             return Decision.busy();

@@ -17,7 +17,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -25,6 +28,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -75,6 +82,46 @@ class SecurityIT extends AbstractIntegrationTest {
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private OtpRateLimiter otpRateLimiter;
+    @Autowired
+    private MovableClock testClock;
+
+    /** The application clock, which a test can move forward (the real one is only used for "now"). */
+    static class MovableClock extends Clock {
+        private volatile Duration offset = Duration.ZERO;
+        private final ZoneId zone = ZoneId.of("Europe/Istanbul");
+
+        void advance(Duration duration) {
+            offset = offset.plus(duration);
+        }
+
+        void resetOffset() {
+            offset = Duration.ZERO;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return zone;
+        }
+
+        @Override
+        public Clock withZone(ZoneId newZone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return Instant.now().plus(offset);
+        }
+    }
+
+    @TestConfiguration
+    static class MovableClockConfig {
+        @Bean
+        @Primary
+        MovableClock movableClock() {
+            return new MovableClock();
+        }
+    }
 
     private User ownerA;
     private User ownerB;
@@ -94,6 +141,7 @@ class SecurityIT extends AbstractIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+        testClock.resetOffset();
         otpRateLimiter.reset();
         jdbcTemplate.update("DELETE FROM otp_codes");
         jdbcTemplate.update("DELETE FROM sms_outbox");
@@ -233,7 +281,21 @@ class SecurityIT extends AbstractIntegrationTest {
         assertThat(otpCodeRepository.count()).isZero();
     }
 
-    // The "five codes per hour" rule needs a clock that moves; see LoginControllerTest and OtpRateLimiterTest.
+    @Test
+    void sixthCodeRequestInAnHourIsRefused() throws Exception {
+        // The test clock moves past the 60-second gap between two codes, so only the hourly limit is tested.
+        for (int i = 0; i < 5; i++) {
+            requestCode(new MockHttpSession(), PHONE_A, "10.7.0." + i)
+                    .andExpect(flash().attributeExists("successMessage"));
+            testClock.advance(Duration.ofSeconds(61));
+        }
+
+        requestCode(new MockHttpSession(), PHONE_A, "10.7.1.1")
+                .andExpect(redirectedUrl("/login/verify"))
+                .andExpect(flash().attribute("errorMessage", startsWith("Too many codes requested.")));
+
+        assertThat(otpCodeRepository.count()).isEqualTo(5);
+    }
 
     @Test
     void aNewSessionGetsTheSameAnswerForARegisteredAndAnUnregisteredContact() throws Exception {
@@ -341,6 +403,15 @@ class SecurityIT extends AbstractIntegrationTest {
         assertThat(output.getAll()).doesNotContain(PHONE_A);
         assertThat(output.getAll()).doesNotContain("0532 000 99 98").doesNotContain("+905320009998");
         assertThat(output.getAll()).doesNotContain(code);
+    }
+
+    @Test
+    void logsContainNotTheFullEmailAddress(CapturedOutput output) throws Exception {
+        requestCode(new MockHttpSession(), "a@security.test");
+        requestCode(new MockHttpSession(), "unknown.person@security.test");
+
+        assertThat(output.getAll()).contains("*@security.test");
+        assertThat(output.getAll()).doesNotContain("a@security.test").doesNotContain("unknown.person@security.test");
     }
 
     private ResultActions requestCode(MockHttpSession session, String contact) throws Exception {

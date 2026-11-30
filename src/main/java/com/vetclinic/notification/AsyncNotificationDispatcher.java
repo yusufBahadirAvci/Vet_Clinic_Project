@@ -24,12 +24,16 @@ public class AsyncNotificationDispatcher {
     private static final Logger log = LoggerFactory.getLogger(AsyncNotificationDispatcher.class);
 
     private final NotificationService notificationService;
-    private final TaskExecutor notificationExecutor;
+    private final TaskExecutor emailExecutor;
+    private final TaskExecutor smsExecutor;
 
+    /** E-mail and SMS use separate executors: a stuck mail server must never delay an SMS. */
     public AsyncNotificationDispatcher(NotificationService notificationService,
-                                       @Qualifier("notificationExecutor") TaskExecutor notificationExecutor) {
+                                       @Qualifier("emailNotificationExecutor") TaskExecutor emailExecutor,
+                                       @Qualifier("smsNotificationExecutor") TaskExecutor smsExecutor) {
         this.notificationService = notificationService;
-        this.notificationExecutor = notificationExecutor;
+        this.emailExecutor = emailExecutor;
+        this.smsExecutor = smsExecutor;
     }
 
     /** @param normalizedContact an e-mail or phone number already normalized by ContactNormalizer */
@@ -48,7 +52,8 @@ public class AsyncNotificationDispatcher {
 
     private void submit(String contact, String subject, String body) {
         try {
-            notificationExecutor.execute(() -> send(contact, subject, body));
+            TaskExecutor executor = contact.indexOf('@') >= 0 ? emailExecutor : smsExecutor;
+            executor.execute(() -> send(contact, subject, body));
         } catch (RejectedExecutionException e) {
             log.warn("Notification queue is full, message for {} was dropped", mask(contact));
         }

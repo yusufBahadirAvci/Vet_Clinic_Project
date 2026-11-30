@@ -196,6 +196,30 @@ class LoginControllerTest {
     }
 
     @Test
+    void wrongCodeKeepsTheResendCountdown() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        requestCode(session, PHONE, "10.0.0.1");
+        clock.advance(Duration.ofSeconds(20));
+
+        verifyCode(session, "000000", "10.0.0.2")
+                .andExpect(model().attribute("errorMessage", "The code is invalid or has expired"))
+                .andExpect(model().attribute("resendWaitSeconds", 40L));
+    }
+
+    @Test
+    void lockedVerifyPageKeepsTheResendCountdown() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        requestCode(session, PHONE, "10.0.0.1");
+        for (int i = 1; i <= 5; i++) {
+            verifyCode(session, "000000", "10.0.0." + (i + 1));
+        }
+
+        verifyCode(session, "000000", "10.0.0.9")
+                .andExpect(model().attribute("errorMessage", "Too many failed attempts, please request a new code"))
+                .andExpect(model().attribute("resendWaitSeconds", 60L));
+    }
+
+    @Test
     void theLockIsPerContactNotPerSession() throws Exception {
         for (int i = 1; i <= 5; i++) {
             verifyCode(sessionWithContact(), "000000", "10.0.0." + i);

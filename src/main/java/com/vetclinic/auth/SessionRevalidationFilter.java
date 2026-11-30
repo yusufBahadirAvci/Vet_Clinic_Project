@@ -29,6 +29,13 @@ public class SessionRevalidationFilter extends OncePerRequestFilter {
         this.loginUrl = loginUrl;
     }
 
+    /** Static files need no database lookup. */
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String path = request.getServletPath();
+        return path.startsWith("/css/") || path.startsWith("/js/") || path.startsWith("/images/");
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {

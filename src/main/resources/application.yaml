@@ -18,6 +18,11 @@ spring:
   mail:
     host: localhost
     port: 1025
+    properties:
+      # A stuck mail server must not hold a sender thread for minutes.
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   flyway:
     enabled: true
     # Schema only. The dev (and later docker) profile adds classpath:db/seed.

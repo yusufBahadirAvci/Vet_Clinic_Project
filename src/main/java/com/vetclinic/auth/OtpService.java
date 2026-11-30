@@ -95,7 +95,7 @@ public class OtpService {
         notificationDispatcher.notifyContactAfterCommit(contact, SUBJECT,
                 "Your VetClinic verification code is " + code
                         + ". It is valid for 5 minutes. Do not share it with anyone.");
-        log.info("OTP sent to {}", mask(contact, type));
+        log.info("OTP queued for {}", mask(contact, type));
         return contact;
     }
 

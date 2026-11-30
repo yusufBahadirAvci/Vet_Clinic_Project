@@ -268,6 +268,30 @@ class OtpRateLimiterTest {
         assertThat(results).filteredOn(allowed -> allowed).hasSize(OtpRateLimiter.IP_MAX_CODE_REQUESTS);
     }
 
+    @Test
+    void addressLimitsCanBeSwitchedOff() {
+        OtpRateLimiter off = new OtpRateLimiter(clock, false, 10, 30);
+
+        for (int i = 0; i < 100; i++) {
+            assertThat(off.tryAcquireCodeRequestFromAddress("10.0.0.1").allowed()).isTrue();
+            assertThat(off.tryAcquireVerifyFromAddress("10.0.0.1").allowed()).isTrue();
+        }
+        assertThat(off.size()).isZero();
+    }
+
+    @Test
+    void addressLimitNumbersAreConfigurable() {
+        OtpRateLimiter custom = new OtpRateLimiter(clock, true, 2, 3);
+
+        assertThat(custom.tryAcquireCodeRequestFromAddress("10.0.0.1").allowed()).isTrue();
+        assertThat(custom.tryAcquireCodeRequestFromAddress("10.0.0.1").allowed()).isTrue();
+        assertThat(custom.tryAcquireCodeRequestFromAddress("10.0.0.1").allowed()).isFalse();
+        for (int i = 0; i < 3; i++) {
+            assertThat(custom.tryAcquireVerifyFromAddress("10.0.0.1").allowed()).isTrue();
+        }
+        assertThat(custom.tryAcquireVerifyFromAddress("10.0.0.1").allowed()).isFalse();
+    }
+
     // ---- memory ----
 
     @Test

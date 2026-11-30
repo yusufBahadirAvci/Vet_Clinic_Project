@@ -25,8 +25,9 @@ class AsyncNotificationDispatcherTest {
 
     private final NotificationService notificationService = mock(NotificationService.class);
     private final List<Runnable> queue = new ArrayList<>();
+    private final List<Runnable> emailQueue = new ArrayList<>();
     private final AsyncNotificationDispatcher dispatcher =
-            new AsyncNotificationDispatcher(notificationService, queue::add);
+            new AsyncNotificationDispatcher(notificationService, emailQueue::add, queue::add);
 
     @AfterEach
     void clearSynchronization() {
@@ -43,6 +44,17 @@ class AsyncNotificationDispatcherTest {
         assertThat(queue).hasSize(1);
         queue.get(0).run();
         verify(notificationService).notifyContact("+905321234567", "Subject", "Body");
+    }
+
+    @Test
+    void emailAndSmsGoToSeparateQueues() {
+        dispatcher.notifyContactAfterCommit("ayse@example.com", "Subject", "Body");
+        assertThat(emailQueue).hasSize(1);
+        assertThat(queue).isEmpty();
+
+        dispatcher.notifyContactAfterCommit("+905321234567", "Subject", "Body");
+        assertThat(emailQueue).hasSize(1);
+        assertThat(queue).hasSize(1);
     }
 
     @Test
@@ -73,7 +85,7 @@ class AsyncNotificationDispatcherTest {
                 .when(notificationService).notifyContact(any(), any(), any());
         dispatcher.notifyContactAfterCommit("ayse@example.com", "Subject", "Body");
 
-        assertThatCode(() -> queue.get(0).run()).doesNotThrowAnyException();
+        assertThatCode(() -> emailQueue.get(0).run()).doesNotThrowAnyException();
 
         assertThat(output.getAll()).contains("a***@example.com").contains("IllegalStateException");
         assertThat(output.getAll()).doesNotContain("ayse@example.com").doesNotContain("could not send");
@@ -81,7 +93,7 @@ class AsyncNotificationDispatcherTest {
 
     @Test
     void aFullQueueDoesNotBreakTheCaller(CapturedOutput output) {
-        AsyncNotificationDispatcher full = new AsyncNotificationDispatcher(notificationService, task -> {
+        AsyncNotificationDispatcher full = new AsyncNotificationDispatcher(notificationService, queue::add, task -> {
             throw new RejectedExecutionException("queue full");
         });
 

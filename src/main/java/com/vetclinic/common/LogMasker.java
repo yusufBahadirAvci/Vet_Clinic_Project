@@ -9,7 +9,7 @@ public final class LogMasker {
     private LogMasker() {
     }
 
-    /** "ceylin@gmail.com" becomes "c*****@gmail.com". */
+    /** "ceylin@gmail.com" becomes "c*****@gmail.com"; a one-letter local part is hidden: "a@b.com" becomes "*@b.com". */
     public static String maskEmail(String email) {
         if (email == null) {
             return UNKNOWN;
@@ -17,6 +17,9 @@ public final class LogMasker {
         int at = email.indexOf('@');
         if (at < 1 || at == email.length() - 1) {
             return UNKNOWN;
+        }
+        if (at == 1) {
+            return "*" + email.substring(at);
         }
         return email.charAt(0) + "*".repeat(at - 1) + email.substring(at);
     }

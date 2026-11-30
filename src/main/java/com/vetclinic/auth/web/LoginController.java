@@ -78,7 +78,6 @@ public class LoginController {
         if (contact == null) {
             return "redirect:/login";
         }
-        model.addAttribute("resendWaitSeconds", otpRateLimiter.check(contact).waitSeconds());
         return verifyView(contact, new VerifyForm(), model);
     }
 
@@ -155,6 +154,8 @@ public class LoginController {
     private String verifyView(String contact, VerifyForm form, Model model) {
         model.addAttribute("verifyForm", form);
         model.addAttribute("maskedContact", mask(contact));
+        // Every render of this page needs the countdown, otherwise "Send a new code" becomes active too early.
+        model.addAttribute("resendWaitSeconds", otpRateLimiter.check(contact).waitSeconds());
         return "login-verify";
     }
 
