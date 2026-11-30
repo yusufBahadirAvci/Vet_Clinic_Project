@@ -19,6 +19,15 @@
         </div>
     </section>
 
+    <section class="mb-4" th:unless="${#lists.isEmpty(latestListings)}">
+        <h2 class="h4 mb-3">Latest listings</h2>
+        <div class="row g-4">
+            <div class="col-12 col-sm-6 col-lg-4" th:each="l : ${latestListings}">
+                <div th:replace="~{fragments/listing-card :: card(${l})}"></div>
+            </div>
+        </div>
+    </section>
+
     <section class="row gy-4">
         <div class="col-md-6">
             <h2 class="h4">How does it work?</h2>

@@ -1,5 +1,7 @@
 package com.vetclinic.pet.service;
 
+import com.vetclinic.adoption.domain.ListingStatus;
+import com.vetclinic.adoption.repository.AdoptionListingRepository;
 import com.vetclinic.common.AgeFormatter;
 import com.vetclinic.common.exception.FieldValidationException;
 import com.vetclinic.common.exception.NotFoundException;
@@ -18,10 +20,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import com.vetclinic.support.TestData;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -53,11 +58,55 @@ class PetServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private AdoptionListingRepository listingRepository;
+
     private PetService petService;
 
     @BeforeEach
     void setUp() {
-        petService = new PetService(petRepository, userRepository, new AgeFormatter(CLOCK), CLOCK);
+        petService = new PetService(petRepository, userRepository, listingRepository,
+                new AgeFormatter(CLOCK), CLOCK);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ListingStatus.class, names = {"DRAFT", "ACTIVE", "RESERVED"})
+    void ownerCannotBeAssignedWhileTheListingIsOpen(ListingStatus status) {
+        Pet pet = listedPet(status);
+
+        assertThatThrownBy(() -> petService.update(5L, formWithOwner()))
+                .isInstanceOf(FieldValidationException.class)
+                .extracting(e -> ((FieldValidationException) e).getFieldErrors(), MAP)
+                .containsEntry("ownerId", PetService.OPEN_LISTING);
+        assertThat(pet.getOwner()).isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ListingStatus.class, names = {"ADOPTED", "CLOSED"})
+    void ownerCanBeAssignedWhenTheListingIsNotOpen(ListingStatus status) {
+        Pet pet = listedPet(status);
+
+        petService.update(5L, formWithOwner());
+
+        assertThat(pet.getOwner().getId()).isEqualTo(3L);
+    }
+
+    private Pet listedPet(ListingStatus status) {
+        Pet pet = TestData.pet("Buddy", Species.DOG, null);
+        User newOwner = TestData.owner("Ayşe Demir", "ayse@example.com");
+        newOwner.setId(3L);
+        newOwner.setActive(true);
+        when(petRepository.findById(5L)).thenReturn(Optional.of(pet));
+        when(userRepository.findById(3L)).thenReturn(Optional.of(newOwner));
+        when(listingRepository.findByPetId(5L))
+                .thenReturn(Optional.of(TestData.listing(pet, newOwner, status)));
+        return pet;
+    }
+
+    private static PetForm formWithOwner() {
+        PetForm form = form("Buddy");
+        form.setOwnerId(3L);
+        return form;
     }
 
     @Test

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- Photo with a fixed ratio; an icon of the species when there is no allowed photo URL -->
+<div th:fragment="photo(url, name, species)" class="ratio ratio-4x3 bg-light rounded overflow-hidden"
+     th:with="photoAllowed=${T(com.vetclinic.common.PhotoUrls).isAllowed(url)}">
+    <img th:if="${photoAllowed}" th:src="${url}" th:alt="|Photo of ${name}|" class="object-fit-cover"
+         referrerpolicy="no-referrer">
+    <div th:unless="${photoAllowed}" class="display-1 d-flex align-items-center justify-content-center"
+         aria-hidden="true" th:switch="${species}">
+        <span th:case="'Cat'">🐱</span>
+        <span th:case="'Dog'">🐶</span>
+        <span th:case="'Bird'">🐦</span>
+        <span th:case="'Rabbit'">🐰</span>
+        <span th:case="*">🐾</span>
+    </div>
+</div>
+
+<!-- Card of one listing (ListingCard); used by the adoption list and the home page -->
+<div th:fragment="card(l)" class="card h-100 shadow-sm">
+    <div th:replace="~{fragments/listing-card :: photo(${l.photoUrl}, ${l.petName}, ${l.species})}"></div>
+    <div class="card-body">
+        <h3 class="h5 card-title">
+            <a class="stretched-link text-decoration-none text-reset" th:href="@{/adoptions/{id}(id=${l.id})}"
+               th:text="${l.title}">Title</a>
+        </h3>
+        <p class="card-text text-muted mb-2">
+            <strong th:text="${l.petName}">Buddy</strong> ·
+            <span th:text="${l.breed} ? |${l.species} / ${l.breed}| : ${l.species}">Dog</span><br>
+            <span th:text="|${l.age} · ${l.gender}|">2 years · Male</span>
+        </p>
+        <span th:if="${l.reserved}" class="badge text-bg-warning">Interview in progress</span>
+    </div>
+</div>
+
+<!-- Badge of a listing status in the vet panel -->
+<span th:fragment="status(value, label)" class="badge" th:text="${label}" th:with="s=${value.name()}"
+      th:classappend="${s == 'ACTIVE' ? 'text-bg-success' : (s == 'RESERVED' ? 'text-bg-warning' : (s == 'ADOPTED' ? 'text-bg-primary' : 'text-bg-secondary'))}">Active</span>
+
+</body>
+</html>

@@ -17,10 +17,13 @@ package "com.vetclinic.adoption.domain" {
     ADOPTED
     CLOSED
   }
+
+  class AdoptionRuleException <<Exception>>
 }
 
 package "com.vetclinic.adoption.domain.state" {
   interface ListingState {
+    + status() : ListingStatus
     + publish() : ListingStatus
     + reserve() : ListingStatus
     + release() : ListingStatus
@@ -31,25 +34,30 @@ package "com.vetclinic.adoption.domain.state" {
   }
 
   class DraftState {
+    + status() : ListingStatus
     + publish() : ListingStatus
     + acceptsApplications() : boolean
   }
   class ActiveState {
+    + status() : ListingStatus
     + reserve() : ListingStatus
     + complete() : ListingStatus
     + close() : ListingStatus
     + acceptsApplications() : boolean
   }
   class ReservedState {
+    + status() : ListingStatus
     + release() : ListingStatus
     + complete() : ListingStatus
     + close() : ListingStatus
     + acceptsApplications() : boolean
   }
   class AdoptedState {
+    + status() : ListingStatus
     + acceptsApplications() : boolean
   }
   class ClosedState {
+    + status() : ListingStatus
     + reopen() : ListingStatus
     + acceptsApplications() : boolean
   }
@@ -68,9 +76,11 @@ AdoptedState ..|> ListingState
 ClosedState ..|> ListingState
 
 ListingState ..> IllegalStateTransitionException : throws
+IllegalStateTransitionException --|> AdoptionRuleException
 
 note right of ListingState
-  Each state class overrides only its valid transitions;
+  Each state class implements status() and acceptsApplications()
+  and overrides only its valid transitions;
   every other method throws IllegalStateTransitionException.
   DRAFT.publish() -> ACTIVE
   ACTIVE.reserve() -> RESERVED

@@ -55,7 +55,7 @@ class VaccinationControllerTest {
     void setUp() {
         List<VaccineOption> options = List.of(new VaccineOption(10L, "Rabies", 365));
         when(petService.getDetails(1L)).thenReturn(new PetDetails(1L, "Max", "Dog", null, "Male",
-                LocalDate.of(2022, 5, 1), "4 years", null, null, false, null, null, null, null, null));
+                LocalDate.of(2022, 5, 1), "4 years", null, null, false, null, null, null, null, null, null));
         when(vaccinationService.getPetVaccinations(1L)).thenReturn(new PetVaccinations(List.of(), options));
         when(vaccinationService.getDetails(5L)).thenReturn(new VaccinationDetails(5L, 1L, "Max", "Rabies", GIVEN,
                 GIVEN.plusYears(1), "Dr. Vet", "LOT-1"));
