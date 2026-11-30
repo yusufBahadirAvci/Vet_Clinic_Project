@@ -17,7 +17,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Facade for the owner portal: combines a pet, its vaccinations and the status calculation
@@ -47,8 +49,17 @@ public class PetProfileFacade {
 
     /** The owner's pets for the card list, ordered by name. */
     public List<PetSummaryDto> listForOwner(Long ownerId) {
-        return petRepository.findAllByOwnerIdOrderByName(ownerId).stream()
-                .map(this::toSummary)
+        List<Pet> pets = petRepository.findAllByOwnerIdOrderByName(ownerId);
+        if (pets.isEmpty()) {
+            return List.of();
+        }
+        // One query for all pets (not one per pet), then grouped here.
+        Map<Long, List<Vaccination>> recordsByPet = vaccinationRepository
+                .findAllByPetIdInOrderByAdministeredAtDesc(pets.stream().map(Pet::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(v -> v.getPet().getId()));
+        return pets.stream()
+                .map(pet -> toSummary(pet, recordsByPet.getOrDefault(pet.getId(), List.of())))
                 .toList();
     }
 
@@ -56,7 +67,8 @@ public class PetProfileFacade {
     public PetProfileDto profileOf(Long petId, Long ownerId) {
         Pet pet = petRepository.findByIdAndOwnerId(petId, ownerId)
                 .orElseThrow(() -> new NotFoundException("Pet not found: " + petId));
-        List<PetProfileDto.VaccinationEntry> timeline = timelineOf(pet);
+        List<PetProfileDto.VaccinationEntry> timeline = timelineOf(
+                vaccinationRepository.findAllByPetIdOrderByAdministeredAtDesc(pet.getId()));
         List<PetProfileDto.VaccinationEntry> upcoming = timeline.stream()
                 .filter(PetProfileFacade::needsAttention)
                 .sorted(Comparator.comparing(PetProfileDto.VaccinationEntry::nextDueDate))
@@ -68,16 +80,15 @@ public class PetProfileFacade {
                 nearestStatus(timeline), upcoming, timeline);
     }
 
-    private PetSummaryDto toSummary(Pet pet) {
+    private PetSummaryDto toSummary(Pet pet, List<Vaccination> petRecords) {
         return new PetSummaryDto(pet.getId(), pet.getName(), pet.getSpecies(), EnumLabels.of(pet.getSpecies()),
                 pet.getBreed(), ageFormatter.format(pet.getBirthDate()), photoOf(pet),
-                nearestStatus(timelineOf(pet)));
+                nearestStatus(timelineOf(petRecords)));
     }
 
     /** All records, newest to oldest; only the first record of each vaccine is marked current. */
-    private List<PetProfileDto.VaccinationEntry> timelineOf(Pet pet) {
-        List<Vaccination> records = new ArrayList<>(
-                vaccinationRepository.findAllByPetIdOrderByAdministeredAtDesc(pet.getId()));
+    private List<PetProfileDto.VaccinationEntry> timelineOf(List<Vaccination> petRecords) {
+        List<Vaccination> records = new ArrayList<>(petRecords);
         records.sort(NEWEST_FIRST);
         Set<Long> seenVaccines = new HashSet<>();
         List<PetProfileDto.VaccinationEntry> entries = new ArrayList<>();

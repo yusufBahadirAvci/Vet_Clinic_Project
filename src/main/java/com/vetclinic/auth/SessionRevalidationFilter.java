@@ -49,8 +49,7 @@ public class SessionRevalidationFilter extends OncePerRequestFilter {
     private boolean stillValid(AppUserPrincipal principal) {
         return userRepository.findById(principal.getId())
                 .filter(User::isActive)
-                .filter(u -> principal.getAuthorities().stream()
-                        .anyMatch(a -> a.getAuthority().equals("ROLE_" + u.getRole().name())))
+                .filter(u -> u.getRole() == principal.getRole())
                 .isPresent();
     }
 }

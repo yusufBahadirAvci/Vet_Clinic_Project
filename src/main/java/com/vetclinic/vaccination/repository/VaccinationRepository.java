@@ -1,16 +1,24 @@
 package com.vetclinic.vaccination.repository;
 
 import com.vetclinic.vaccination.domain.Vaccination;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 public interface VaccinationRepository extends JpaRepository<Vaccination, Long> {
 
+    /** Vaccine and vet are fetched in the same query: the owner portal shows both for every record (no N+1). */
+    @EntityGraph(attributePaths = {"vaccine", "vet"})
     List<Vaccination> findAllByPetIdOrderByAdministeredAtDesc(Long petId);
+
+    /** Same as above for several pets at once, so the pet list needs one query instead of one per pet. */
+    @EntityGraph(attributePaths = {"vaccine", "vet"})
+    List<Vaccination> findAllByPetIdInOrderByAdministeredAtDesc(Collection<Long> petIds);
 
     /** Inclusive on both ends. */
     List<Vaccination> findAllByNextDueDateBetween(LocalDate from, LocalDate to);

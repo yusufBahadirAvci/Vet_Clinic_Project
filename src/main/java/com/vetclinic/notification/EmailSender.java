@@ -6,6 +6,7 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
@@ -44,9 +45,17 @@ public class EmailSender implements NotificationSender {
             helper.setSubject(subject);
             helper.setText(body, toHtml(body));
         } catch (MessagingException | UnsupportedEncodingException e) {
-            throw new IllegalStateException("Could not build the e-mail message", e);
+            // The original exception message can contain the full address, so only its class is kept.
+            throw new IllegalStateException("Could not build the e-mail message for "
+                    + LogMasker.maskEmail(destination) + " (" + e.getClass().getSimpleName() + ")");
         }
-        mailSender.send(message);
+        try {
+            mailSender.send(message);
+        } catch (MailException e) {
+            // Mail exceptions list the rejected addresses; the error log must not show them.
+            throw new IllegalStateException("Could not send the e-mail to "
+                    + LogMasker.maskEmail(destination) + " (" + e.getClass().getSimpleName() + ")");
+        }
         log.info("E-mail sent to {}", LogMasker.maskEmail(destination));
     }
 

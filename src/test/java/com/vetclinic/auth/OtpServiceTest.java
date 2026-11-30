@@ -210,6 +210,14 @@ class OtpServiceTest {
     }
 
     @Test
+    void userDeactivatedAfterRequestingACodeCannotVerifyIt() {
+        service.requestCode(EMAIL);
+        user.setActive(false);
+
+        assertThat(service.verifyCode(EMAIL, CODE)).isEqualTo(VerifyResult.INVALID);
+    }
+
+    @Test
     void invalidContactIsRejected() {
         assertThatThrownBy(() -> service.requestCode("not a contact @"))
                 .isInstanceOf(InvalidContactException.class);

@@ -1,5 +1,6 @@
-package com.vetclinic.auth;
+package com.vetclinic.auth.web;
 
+import com.vetclinic.auth.SessionLoginService;
 import com.vetclinic.user.domain.User;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;

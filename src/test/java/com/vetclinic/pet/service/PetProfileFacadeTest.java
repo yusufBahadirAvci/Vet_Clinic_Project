@@ -137,7 +137,7 @@ class PetProfileFacadeTest {
     void listForOwnerShowsTheNearestDoseStatusPerPet() {
         Pet pet = pet();
         when(petRepository.findAllByOwnerIdOrderByName(OWNER_ID)).thenReturn(List.of(pet));
-        when(vaccinationRepository.findAllByPetIdOrderByAdministeredAtDesc(PET_ID))
+        when(vaccinationRepository.findAllByPetIdInOrderByAdministeredAtDesc(List.of(PET_ID)))
                 .thenReturn(List.of(dose(1L, pet, rabies, TODAY.minusYears(1), TODAY.minusDays(1))));
 
         List<PetSummaryDto> pets = facade.listForOwner(OWNER_ID);

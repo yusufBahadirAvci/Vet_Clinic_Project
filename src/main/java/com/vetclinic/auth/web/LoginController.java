@@ -1,5 +1,7 @@
 package com.vetclinic.auth.web;
 
+import com.vetclinic.auth.OtpRateLimiter;
+import com.vetclinic.auth.OtpRequestHistory;
 import com.vetclinic.auth.OtpService;
 import com.vetclinic.auth.SessionLoginService;
 import com.vetclinic.auth.VerifyResult;
@@ -29,14 +31,17 @@ public class LoginController {
     static final String CODE_SENT_MESSAGE = "If your details are registered, a verification code has been sent.";
 
     static final String SESSION_CONTACT = "otpContact";
+    static final String SESSION_HISTORY = "otpRequestHistory";
 
     private final OtpService otpService;
+    private final OtpRateLimiter otpRateLimiter;
     private final SessionLoginService sessionLoginService;
     private final ContactNormalizer contactNormalizer;
 
-    public LoginController(OtpService otpService, SessionLoginService sessionLoginService,
-                           ContactNormalizer contactNormalizer) {
+    public LoginController(OtpService otpService, OtpRateLimiter otpRateLimiter,
+                           SessionLoginService sessionLoginService, ContactNormalizer contactNormalizer) {
         this.otpService = otpService;
+        this.otpRateLimiter = otpRateLimiter;
         this.sessionLoginService = sessionLoginService;
         this.contactNormalizer = contactNormalizer;
     }
@@ -53,15 +58,15 @@ public class LoginController {
         if (bindingResult.hasErrors()) {
             return "login";
         }
+        String contact;
         try {
-            String contact = otpService.requestCode(loginForm.getContact());
-            session.setAttribute(SESSION_CONTACT, contact);
+            contact = contactNormalizer.normalize(loginForm.getContact());
         } catch (InvalidContactException e) {
             bindingResult.rejectValue("contact", "invalid", INVALID_CONTACT_MESSAGE);
             return "login";
         }
-        redirectAttributes.addFlashAttribute("successMessage", CODE_SENT_MESSAGE);
-        return "redirect:/login/verify";
+        session.setAttribute(SESSION_CONTACT, contact);
+        return requestCodeFor(contact, session, redirectAttributes);
     }
 
     @GetMapping("/login/verify")
@@ -70,6 +75,7 @@ public class LoginController {
         if (contact == null) {
             return "redirect:/login";
         }
+        model.addAttribute("resendWaitSeconds", otpRateLimiter.check(contact, history(session)).waitSeconds());
         return verifyView(contact, new VerifyForm(), model);
     }
 
@@ -103,9 +109,32 @@ public class LoginController {
         if (contact == null) {
             return "redirect:/login";
         }
-        otpService.requestCode(contact);
-        redirectAttributes.addFlashAttribute("successMessage", CODE_SENT_MESSAGE);
+        return requestCodeFor(contact, session, redirectAttributes);
+    }
+
+    /**
+     * Applies the rate limit, then sends the code. The limit is checked before the account lookup, so an
+     * unregistered contact gets exactly the same answers as a registered one.
+     */
+    private String requestCodeFor(String contact, HttpSession session, RedirectAttributes redirectAttributes) {
+        OtpRateLimiter.Decision decision = otpRateLimiter.tryAcquire(contact, history(session));
+        if (decision.allowed()) {
+            otpService.requestCode(contact);
+            redirectAttributes.addFlashAttribute("successMessage", CODE_SENT_MESSAGE);
+        } else {
+            redirectAttributes.addFlashAttribute("errorMessage", decision.message());
+        }
         return "redirect:/login/verify";
+    }
+
+    private OtpRequestHistory history(HttpSession session) {
+        OtpRequestHistory history = (OtpRequestHistory) session.getAttribute(SESSION_HISTORY);
+        if (history == null) {
+            history = new OtpRequestHistory();
+        }
+        // Set again on every call so a clustered/serialized session store notices the change.
+        session.setAttribute(SESSION_HISTORY, history);
+        return history;
     }
 
     private String verifyView(String contact, VerifyForm form, Model model) {
