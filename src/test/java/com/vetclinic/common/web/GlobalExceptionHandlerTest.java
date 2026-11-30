@@ -1,5 +1,6 @@
 package com.vetclinic.common.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,6 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.access.AccessDeniedException;
@@ -24,6 +29,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import com.vetclinic.common.InvalidContactException;
 import com.vetclinic.common.exception.NotFoundException;
 
+@ExtendWith(OutputCaptureExtension.class)
 class GlobalExceptionHandlerTest {
 
     private MockMvc mockMvc;
@@ -54,6 +60,18 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(get("/test/boom"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(forwardedUrl("error/500"));
+    }
+
+    @Test
+    void dataIntegrityErrorShows500PageAndLogsOnlyTheClassName(CapturedOutput output) throws Exception {
+        mockMvc.perform(get("/test/duplicate"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(forwardedUrl("error/500"));
+
+        assertThat(output.getAll()).contains("Data integrity error on GET /test/duplicate")
+                .contains("DataIntegrityViolationException");
+        assertThat(output.getAll()).doesNotContain("secret@example.com").doesNotContain("already exists")
+                .doesNotContain("users_email_uq");
     }
 
     @Test
@@ -133,6 +151,13 @@ class GlobalExceptionHandlerTest {
 
         @GetMapping("/test/param")
         void param(@RequestParam String q) {
+        }
+
+        @GetMapping("/test/duplicate")
+        void duplicate() {
+            throw new DataIntegrityViolationException(
+                    "ERROR: duplicate key value violates unique constraint \"users_email_uq\" "
+                            + "Detail: Key (email)=(secret@example.com) already exists.");
         }
 
         @GetMapping("/test/boom")

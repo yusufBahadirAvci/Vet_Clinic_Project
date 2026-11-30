@@ -4,6 +4,7 @@ import com.vetclinic.auth.domain.OtpCode;
 import com.vetclinic.auth.repository.OtpCodeRepository;
 import com.vetclinic.common.ContactNormalizer;
 import com.vetclinic.common.InvalidContactException;
+import com.vetclinic.notification.AsyncNotificationDispatcher;
 import com.vetclinic.notification.NotificationService;
 import com.vetclinic.notification.domain.Channel;
 import com.vetclinic.user.domain.Role;
@@ -16,6 +17,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -29,8 +31,14 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -79,13 +87,15 @@ class OtpServiceTest {
     private final MutableClock clock = new MutableClock();
     /** Stands in for the otp_codes table; newest last. */
     private final List<OtpCode> stored = new ArrayList<>();
+    private final PasswordEncoder passwordEncoder = spy(new BCryptPasswordEncoder());
     private OtpService service;
     private User user;
 
     @BeforeEach
     void setUp() {
+        // Runnable::run sends at once on the calling thread, so the tests can see the message.
         service = new OtpService(otpCodeRepository, userRepository, new ContactNormalizer(), codeGenerator,
-                new BCryptPasswordEncoder(), notificationService, clock);
+                passwordEncoder, new AsyncNotificationDispatcher(notificationService, Runnable::run), clock);
 
         user = new User();
         user.setId(7L);
@@ -99,9 +109,27 @@ class OtpServiceTest {
         lenient().when(otpCodeRepository.save(any(OtpCode.class))).thenAnswer(invocation -> {
             OtpCode otp = invocation.getArgument(0);
             if (!stored.contains(otp)) {
+                otp.setId((long) stored.size() + 1);
                 stored.add(otp);
             }
             return otp;
+        });
+        // The two conditional UPDATEs, as the database applies them.
+        lenient().when(otpCodeRepository.takeAttempt(any(), anyInt())).thenAnswer(invocation -> {
+            OtpCode otp = storedById(invocation.getArgument(0));
+            if (otp.getAttemptCount() >= (int) invocation.getArgument(1)) {
+                return 0;
+            }
+            otp.setAttemptCount(otp.getAttemptCount() + 1);
+            return 1;
+        });
+        lenient().when(otpCodeRepository.markUsed(any(), any())).thenAnswer(invocation -> {
+            OtpCode otp = storedById(invocation.getArgument(0));
+            if (otp.getUsedAt() != null) {
+                return 0;
+            }
+            otp.setUsedAt(invocation.getArgument(1));
+            return 1;
         });
         lenient().when(otpCodeRepository.findAllByUserIdAndUsedAtIsNull(7L))
                 .thenAnswer(invocation -> stored.stream().filter(o -> o.getUsedAt() == null).toList());
@@ -268,5 +296,100 @@ class OtpServiceTest {
         service.requestCode(EMAIL);
 
         assertThat(stored.get(0).getExpiresAt().toInstant()).isEqualTo(clock.instant().plus(Duration.ofMinutes(5)));
+    }
+
+    // ---- no timing difference between known and unknown contacts ----
+
+    @Test
+    void verifyingAnUnknownContactSpendsOneBcryptCheckLikeAKnownOne() {
+        when(userRepository.findByEmail("nobody@example.com")).thenReturn(Optional.empty());
+        clearInvocations(passwordEncoder);
+
+        assertThat(service.verifyCode("nobody@example.com", "000000")).isEqualTo(VerifyResult.INVALID);
+
+        verify(passwordEncoder, times(1)).matches(any(), any());
+    }
+
+    @Test
+    void verifyingAKnownContactWithAWrongCodeAlsoSpendsOneBcryptCheck() {
+        service.requestCode(EMAIL);
+        clearInvocations(passwordEncoder);
+
+        service.verifyCode(EMAIL, "000000");
+
+        verify(passwordEncoder, times(1)).matches(any(), any());
+    }
+
+    @Test
+    void verifyingAnExpiredCodeStillSpendsOneBcryptCheck() {
+        service.requestCode(EMAIL);
+        clock.advance(Duration.ofMinutes(6));
+        clearInvocations(passwordEncoder);
+
+        service.verifyCode(EMAIL, CODE);
+
+        verify(passwordEncoder, times(1)).matches(any(), any());
+    }
+
+    @Test
+    void requestingACodeForAnUnknownContactSpendsOneBcryptCheck() {
+        when(userRepository.findByEmail("nobody@example.com")).thenReturn(Optional.empty());
+        clearInvocations(passwordEncoder);
+
+        service.requestCode("nobody@example.com");
+
+        verify(passwordEncoder, times(1)).matches(any(), any());
+    }
+
+    // ---- sending is in the background ----
+
+    @Test
+    void aFailingSendDoesNotChangeTheOutcomeOfRequestingACode() {
+        doThrow(new IllegalStateException("smtp is down")).when(notificationService).notifyContact(any(), any(), any());
+
+        assertThat(service.requestCode(EMAIL)).isEqualTo(EMAIL);
+
+        assertThat(stored).hasSize(1);
+    }
+
+    @Test
+    void theRequestOnlyQueuesTheSend() {
+        List<Runnable> queue = new ArrayList<>();
+        OtpService queued = new OtpService(otpCodeRepository, userRepository, new ContactNormalizer(), codeGenerator,
+                passwordEncoder, new AsyncNotificationDispatcher(notificationService, queue::add), clock);
+
+        queued.requestCode(EMAIL);
+
+        verifyNoInteractions(notificationService);
+        assertThat(queue).hasSize(1);
+        queue.get(0).run();
+        verify(notificationService).notifyContact(eq(EMAIL), eq(OtpService.SUBJECT), any());
+    }
+
+    // ---- attempts and single use are decided by the database ----
+
+    @Test
+    void aCodeThatAnotherRequestUsedFirstIsRefused() {
+        service.requestCode(EMAIL);
+        doReturn(0).when(otpCodeRepository).markUsed(any(), any());
+
+        assertThat(service.verifyCode(EMAIL, CODE)).isEqualTo(VerifyResult.INVALID);
+    }
+
+    @Test
+    void whenTheDatabaseHasNoAttemptLeftTheCodeIsNotComparedEvenIfItIsCorrect() {
+        service.requestCode(EMAIL);
+        doReturn(0).when(otpCodeRepository).takeAttempt(any(), anyInt());
+        clearInvocations(passwordEncoder);
+
+        assertThat(service.verifyCode(EMAIL, CODE)).isEqualTo(VerifyResult.LOCKED);
+
+        // Only the dummy check ran, the stored hash was never compared.
+        verify(passwordEncoder, times(1)).matches(any(), any());
+        assertThat(stored.get(0).getUsedAt()).isNull();
+    }
+
+    private OtpCode storedById(Long id) {
+        return stored.stream().filter(o -> id.equals(o.getId())).findFirst().orElseThrow();
     }
 }

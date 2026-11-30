@@ -6,7 +6,7 @@ import com.vetclinic.common.ContactNormalizer;
 import com.vetclinic.common.ContactType;
 import com.vetclinic.common.InvalidContactException;
 import com.vetclinic.common.LogMasker;
-import com.vetclinic.notification.NotificationService;
+import com.vetclinic.notification.AsyncNotificationDispatcher;
 import com.vetclinic.notification.domain.Channel;
 import com.vetclinic.user.domain.User;
 import com.vetclinic.user.repository.UserRepository;
@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Issues and verifies one-time login codes. Neither the code nor a full contact is ever logged. */
 @Service
@@ -36,18 +37,22 @@ public class OtpService {
     private final ContactNormalizer contactNormalizer;
     private final OtpCodeGenerator codeGenerator;
     private final PasswordEncoder passwordEncoder;
-    private final NotificationService notificationService;
+    private final AsyncNotificationDispatcher notificationDispatcher;
+    /** A real BCrypt hash that no code matches; checked for unknown contacts so they take as long as known ones. */
+    private final String dummyHash;
     private final Clock clock;
 
     public OtpService(OtpCodeRepository otpCodeRepository, UserRepository userRepository,
                       ContactNormalizer contactNormalizer, OtpCodeGenerator codeGenerator,
-                      PasswordEncoder passwordEncoder, NotificationService notificationService, Clock clock) {
+                      PasswordEncoder passwordEncoder, AsyncNotificationDispatcher notificationDispatcher,
+                      Clock clock) {
         this.otpCodeRepository = otpCodeRepository;
         this.userRepository = userRepository;
         this.contactNormalizer = contactNormalizer;
         this.codeGenerator = codeGenerator;
         this.passwordEncoder = passwordEncoder;
-        this.notificationService = notificationService;
+        this.notificationDispatcher = notificationDispatcher;
+        this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
         this.clock = clock;
     }
 
@@ -65,6 +70,7 @@ public class OtpService {
 
         Optional<User> found = findUser(contact, type).filter(User::isActive);
         if (found.isEmpty()) {
+            burnHashTime("000000");
             log.info("OTP requested for an unknown or inactive contact {}", mask(contact, type));
             return contact;
         }
@@ -84,14 +90,23 @@ public class OtpService {
         otp.setExpiresAt(now.plus(VALIDITY));
         otpCodeRepository.save(otp);
 
-        notificationService.notifyContact(contact, SUBJECT,
+        // Sent in the background after the commit: the response does not wait for SMTP and a send error cannot
+        // change it (an unknown contact has no send at all, so a visible difference would reveal the account).
+        notificationDispatcher.notifyContactAfterCommit(contact, SUBJECT,
                 "Your VetClinic verification code is " + code
                         + ". It is valid for 5 minutes. Do not share it with anyone.");
         log.info("OTP sent to {}", mask(contact, type));
         return contact;
     }
 
-    /** Never throws for a wrong code: the increased attempt counter must be committed. */
+    /**
+     * Never throws for a wrong code: the used-up attempt must be committed.
+     * <p>
+     * One attempt is taken with a conditional UPDATE <em>before</em> the code is compared, so parallel guesses
+     * cannot all be checked against a code that is already out of attempts; and the code is marked as used with a
+     * conditional UPDATE, so it can log in only once. Every path that does not reach the comparison still spends
+     * one BCrypt check on a dummy hash, so a contact without an account takes as long as one with an account.
+     */
     @Transactional
     public VerifyResult verifyCode(String rawContact, String code) {
         String contact;
@@ -106,29 +121,40 @@ public class OtpService {
         Optional<User> user = findUser(contact, type).filter(User::isActive);
         Optional<OtpCode> latest = otpCodeRepository.findTopByDestinationOrderByCreatedAtDesc(contact);
         if (user.isEmpty() || latest.isEmpty()) {
+            burnHashTime(code);
             return VerifyResult.INVALID;
         }
         OtpCode otp = latest.get();
         if (otp.getAttemptCount() >= MAX_ATTEMPTS) {
+            burnHashTime(code);
             return VerifyResult.LOCKED;
         }
-        if (otp.getUsedAt() != null || !OffsetDateTime.now(clock).isBefore(otp.getExpiresAt())) {
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        if (otp.getUsedAt() != null || !now.isBefore(otp.getExpiresAt())) {
+            burnHashTime(code);
             return VerifyResult.INVALID;
+        }
+        int attemptsBefore = otp.getAttemptCount();
+        if (otpCodeRepository.takeAttempt(otp.getId(), MAX_ATTEMPTS) == 0) {
+            burnHashTime(code);
+            return VerifyResult.LOCKED;
         }
 
         if (code == null || !passwordEncoder.matches(code, otp.getCodeHash())) {
-            otp.setAttemptCount(otp.getAttemptCount() + 1);
-            otpCodeRepository.save(otp);
-            if (otp.getAttemptCount() >= MAX_ATTEMPTS) {
+            if (attemptsBefore + 1 >= MAX_ATTEMPTS) {
                 log.warn("OTP locked after {} wrong attempts for {}", MAX_ATTEMPTS, mask(contact, type));
                 return VerifyResult.LOCKED;
             }
             return VerifyResult.INVALID;
         }
-
-        otp.setUsedAt(OffsetDateTime.now(clock));
-        otpCodeRepository.save(otp);
+        if (otpCodeRepository.markUsed(otp.getId(), now) == 0) {
+            return VerifyResult.INVALID;
+        }
         return VerifyResult.success(user.get());
+    }
+
+    private void burnHashTime(String code) {
+        passwordEncoder.matches(code == null ? "" : code, dummyHash);
     }
 
     private Optional<User> findUser(String contact, ContactType type) {

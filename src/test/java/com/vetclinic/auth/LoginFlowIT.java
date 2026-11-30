@@ -48,10 +48,13 @@ class LoginFlowIT extends AbstractIntegrationTest {
     private PasswordEncoder passwordEncoder;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private OtpRateLimiter otpRateLimiter;
 
     @BeforeEach
     @AfterEach
     void cleanUp() {
+        otpRateLimiter.reset();
         jdbcTemplate.update("DELETE FROM otp_codes");
         jdbcTemplate.update("DELETE FROM sms_outbox");
         jdbcTemplate.update("DELETE FROM users WHERE email LIKE '%@loginflow.test' OR phone IN ('+905320000001', '+905320000002')");

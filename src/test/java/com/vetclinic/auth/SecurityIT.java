@@ -22,7 +22,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -65,6 +73,8 @@ class SecurityIT extends AbstractIntegrationTest {
     private PasswordEncoder passwordEncoder;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private OtpRateLimiter otpRateLimiter;
 
     private User ownerA;
     private User ownerB;
@@ -84,6 +94,7 @@ class SecurityIT extends AbstractIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+        otpRateLimiter.reset();
         jdbcTemplate.update("DELETE FROM otp_codes");
         jdbcTemplate.update("DELETE FROM sms_outbox");
         jdbcTemplate.update("DELETE FROM pets WHERE owner_id IN (SELECT id FROM users WHERE email LIKE '%@security.test')");
@@ -147,6 +158,27 @@ class SecurityIT extends AbstractIntegrationTest {
         assertThat(session.getId()).isNotEqualTo(idBeforeLogin);
     }
 
+    @Test
+    void csrfTokenFromBeforeTheLoginStopsWorkingAfterTheLogin() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        String tokenBeforeLogin = csrfTokenOf(mockMvc.perform(get("/login").session(session)).andExpect(status().isOk()));
+        mockMvc.perform(post("/login").session(session).param("_csrf", tokenBeforeLogin).param("contact", PHONE_A))
+                .andExpect(redirectedUrl("/login/verify"));
+        replaceStoredCodeWithKnownOne(PHONE_A);
+        mockMvc.perform(post("/login/verify").session(session).param("_csrf", tokenBeforeLogin)
+                        .param("code", KNOWN_CODE))
+                .andExpect(redirectedUrl("/my/pets"));
+
+        // The anonymous visit's token is dead in the logged-in session ...
+        mockMvc.perform(post("/logout").session(session).param("_csrf", tokenBeforeLogin))
+                .andExpect(status().isForbidden());
+        // ... and the token on the pages of the logged-in session works.
+        String tokenAfterLogin = csrfTokenOf(mockMvc.perform(get("/my/pets").session(session)).andExpect(status().isOk()));
+        mockMvc.perform(post("/logout").session(session).param("_csrf", tokenAfterLogin))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/?logout"));
+    }
+
     // ---- rate limiting ----
 
     @Test
@@ -201,21 +233,84 @@ class SecurityIT extends AbstractIntegrationTest {
         assertThat(otpCodeRepository.count()).isZero();
     }
 
+    // The "five codes per hour" rule needs a clock that moves; see LoginControllerTest and OtpRateLimiterTest.
+
     @Test
-    void sixthCodeRequestInAnHourIsRefused() throws Exception {
-        for (int i = 1; i <= 5; i++) {
-            requestCode(new MockHttpSession(), PHONE_A).andExpect(flash().attributeExists("successMessage"));
-            // Pretend the code was requested two minutes earlier, so the 60-second rule does not apply.
-            jdbcTemplate.update("UPDATE otp_codes SET created_at = created_at - interval '2 minutes'");
+    void aNewSessionGetsTheSameAnswerForARegisteredAndAnUnregisteredContact() throws Exception {
+        String unknown = "0532 000 99 99";
+        // First request, then a second one from a different browser (no cookie) right away.
+        requestCode(new MockHttpSession(), PHONE_A, "10.0.0.1").andExpect(flash().attributeExists("successMessage"));
+        requestCode(new MockHttpSession(), unknown, "10.0.0.1").andExpect(flash().attributeExists("successMessage"));
+
+        String registered = errorOf(requestCode(new MockHttpSession(), PHONE_A, "10.0.0.2"));
+        String unregistered = errorOf(requestCode(new MockHttpSession(), unknown, "10.0.0.2"));
+
+        assertThat(registered).startsWith("Please wait ").endsWith("seconds before requesting a new code");
+        assertThat(unregistered).isEqualTo(registered);
+        assertThat(smsOutboxRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void lockoutMessagesAreTheSameForARegisteredAndAnUnregisteredContact() throws Exception {
+        List<String> registered = wrongCodeMessages(PHONE_A, "10.1.0.");
+        List<String> unregistered = wrongCodeMessages("+905320009999", "10.2.0.");
+
+        assertThat(registered).hasSize(6).containsExactlyElementsOf(unregistered);
+        assertThat(registered.get(0)).isEqualTo("The code is invalid or has expired");
+        assertThat(registered.get(4)).isEqualTo("Too many failed attempts, please request a new code");
+        assertThat(registered.get(5)).isEqualTo("Too many failed attempts, please request a new code");
+    }
+
+    @Test
+    void addressLimitStopsAScanOfManyContacts() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            requestCode(new MockHttpSession(), "0532 000 88 0" + i, "10.0.0.5")
+                    .andExpect(redirectedUrl("/login/verify"));
         }
-        assertThat(otpCodeRepository.count()).isEqualTo(5);
 
-        requestCode(new MockHttpSession(), PHONE_A)
-                .andExpect(redirectedUrl("/login/verify"))
-                .andExpect(flash().attribute("errorMessage", "Too many codes requested. Please try again in an hour."));
+        requestCode(new MockHttpSession(), "0532 000 88 99", "10.0.0.5")
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Too many requests. Please try again in 10 minutes.")));
+    }
 
-        assertThat(otpCodeRepository.count()).isEqualTo(5);
-        assertThat(smsOutboxRepository.count()).isEqualTo(5);
+    @Test
+    void parallelRequestsForOneContactSendExactlyOneCode() throws Exception {
+        List<Integer> statuses = inParallel(30, i -> requestCode(new MockHttpSession(), PHONE_A, "10.3.0." + i)
+                .andReturn().getResponse().getStatus());
+
+        assertThat(statuses).allMatch(status -> status == 302);
+        assertThat(otpCodeRepository.count()).isEqualTo(1);
+        assertThat(smsOutboxRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void parallelWrongGuessesCannotGoPastFiveAttempts() throws Exception {
+        requestCode(new MockHttpSession(), PHONE_A, "10.0.0.1");
+        replaceStoredCodeWithKnownOne(PHONE_A);
+
+        List<String> messages = inParallel(40, i -> {
+            MockHttpSession session = new MockHttpSession();
+            session.setAttribute("otpContact", PHONE_A);
+            return errorOf(verifyCode(session, "000000", "10.4.0." + i));
+        });
+
+        assertThat(messages).hasSize(40).doesNotContainNull();
+        assertThat(jdbcTemplate.queryForObject("SELECT attempt_count FROM otp_codes", Integer.class)).isEqualTo(5);
+        assertThat(jdbcTemplate.queryForObject("SELECT used_at FROM otp_codes", java.sql.Timestamp.class)).isNull();
+    }
+
+    @Test
+    void theCorrectCodeCannotBeUsedByTwoBrowsersAtOnce() throws Exception {
+        requestCode(new MockHttpSession(), PHONE_A, "10.0.0.1");
+        replaceStoredCodeWithKnownOne(PHONE_A);
+
+        List<String> locations = inParallel(8, i -> {
+            MockHttpSession session = new MockHttpSession();
+            session.setAttribute("otpContact", PHONE_A);
+            return verifyCode(session, KNOWN_CODE, "10.5.0." + i).andReturn().getResponse().getRedirectedUrl();
+        });
+
+        assertThat(locations).filteredOn("/my/pets"::equals).hasSize(1);
     }
 
     @Test
@@ -248,9 +343,82 @@ class SecurityIT extends AbstractIntegrationTest {
         assertThat(output.getAll()).doesNotContain(code);
     }
 
-    private org.springframework.test.web.servlet.ResultActions requestCode(MockHttpSession session, String contact)
-            throws Exception {
+    private ResultActions requestCode(MockHttpSession session, String contact) throws Exception {
         return mockMvc.perform(post("/login").session(session).with(csrf()).param("contact", contact));
+    }
+
+    private ResultActions requestCode(MockHttpSession session, String contact, String address) throws Exception {
+        return mockMvc.perform(post("/login").session(session).with(csrf()).param("contact", contact)
+                .with(request -> {
+                    request.setRemoteAddr(address);
+                    return request;
+                }));
+    }
+
+    private ResultActions verifyCode(MockHttpSession session, String code, String address) throws Exception {
+        return mockMvc.perform(post("/login/verify").session(session).with(csrf()).param("code", code)
+                .with(request -> {
+                    request.setRemoteAddr(address);
+                    return request;
+                }));
+    }
+
+    /** The error shown to the user: a flash message after a redirect, or a message on the page itself. */
+    private static String errorOf(ResultActions actions) {
+        MvcResult result = actions.andReturn();
+        Object flash = result.getFlashMap().get("errorMessage");
+        if (flash != null) {
+            return flash.toString();
+        }
+        return result.getModelAndView() == null ? null
+                : (String) result.getModelAndView().getModel().get("errorMessage");
+    }
+
+    /** Requests a code for the contact, then enters six wrong codes from six different addresses. */
+    private List<String> wrongCodeMessages(String contact, String addressPrefix) throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        requestCode(session, contact, addressPrefix + "99");
+        List<String> messages = new ArrayList<>();
+        for (int i = 1; i <= 6; i++) {
+            messages.add(errorOf(verifyCode(session, "000000", addressPrefix + i)));
+        }
+        return messages;
+    }
+
+    private interface Call<T> {
+        T run(int index) throws Exception;
+    }
+
+    /** Runs the call from {@code threads} threads that all start at the same moment. */
+    private static <T> List<T> inParallel(int threads, Call<T> call) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<T>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                int index = i;
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return call.run(index);
+                }));
+            }
+            start.countDown();
+            List<T> results = new ArrayList<>();
+            for (Future<T> future : futures) {
+                results.add(future.get());
+            }
+            return results;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static final Pattern CSRF_FIELD = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
+
+    private static String csrfTokenOf(ResultActions page) throws Exception {
+        Matcher matcher = CSRF_FIELD.matcher(page.andReturn().getResponse().getContentAsString());
+        assertThat(matcher.find()).as("the page has a hidden _csrf field").isTrue();
+        return matcher.group(1);
     }
 
     private String lastSentCode() {

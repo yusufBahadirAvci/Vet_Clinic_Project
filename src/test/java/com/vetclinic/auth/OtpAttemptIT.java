@@ -12,6 +12,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
 import static com.vetclinic.support.TestData.owner;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -62,6 +69,67 @@ class OtpAttemptIT extends AbstractIntegrationTest {
         assertThat(storedAttemptCount()).isEqualTo(5);
         assertThat(otpService.verifyCode(PHONE, CODE)).isEqualTo(VerifyResult.LOCKED);
         assertThat(jdbcTemplate.queryForObject("SELECT used_at FROM otp_codes", java.sql.Timestamp.class)).isNull();
+    }
+
+    /** The service alone, without the limiter in front of it: the database must hold the line by itself. */
+    @Test
+    void parallelWrongGuessesTakeExactlyFiveAttempts() throws Exception {
+        givenUserWithCode();
+
+        List<VerifyResult> results = verifyInParallel(40, "000000");
+
+        assertThat(storedAttemptCount()).isEqualTo(5);
+        assertThat(results).filteredOn(VerifyResult::isSuccess).isEmpty();
+        assertThat(results).filteredOn(result -> result == VerifyResult.LOCKED).isNotEmpty();
+    }
+
+    @Test
+    void parallelCorrectCodesLogInOnlyOnce() throws Exception {
+        givenUserWithCode();
+
+        List<VerifyResult> results = verifyInParallel(10, CODE);
+
+        assertThat(results).filteredOn(VerifyResult::isSuccess).hasSize(1);
+    }
+
+    @Test
+    void correctCodeAfterTheFifthParallelGuessIsStillRefused() throws Exception {
+        givenUserWithCode();
+        verifyInParallel(40, "000000");
+
+        assertThat(otpService.verifyCode(PHONE, CODE)).isEqualTo(VerifyResult.LOCKED);
+    }
+
+    private void givenUserWithCode() {
+        User user = owner("Attempt Owner", null);
+        user.setPhone(PHONE);
+        userRepository.save(user);
+        otpService.requestCode(PHONE);
+        OtpCode otp = otpCodeRepository.findTopByDestinationOrderByCreatedAtDesc(PHONE).orElseThrow();
+        otp.setCodeHash(passwordEncoder.encode(CODE));
+        otpCodeRepository.save(otp);
+    }
+
+    private List<VerifyResult> verifyInParallel(int threads, String code) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<VerifyResult>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return otpService.verifyCode(PHONE, code);
+                }));
+            }
+            start.countDown();
+            List<VerifyResult> results = new ArrayList<>();
+            for (Future<VerifyResult> future : futures) {
+                results.add(future.get());
+            }
+            return results;
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private int storedAttemptCount() {

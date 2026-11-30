@@ -26,3 +26,9 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+
+logging:
+  level:
+    # On a unique-key violation Hibernate logs the database detail, which quotes the row
+    # ("Key (email)=(...) already exists"). GlobalExceptionHandler logs those errors by class name only.
+    org.hibernate.orm.jdbc.error: "OFF"

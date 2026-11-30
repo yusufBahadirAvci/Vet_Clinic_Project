@@ -14,10 +14,15 @@
         return;
     }
 
+    // Long waits (for example the one-hour limit) are shown in minutes, short ones in seconds.
+    function format(seconds) {
+        return seconds > 60 ? Math.ceil(seconds / 60) + ' min' : seconds + ' s';
+    }
+
     function render() {
         if (remaining > 0) {
             button.disabled = true;
-            button.textContent = baseLabel + ' (' + remaining + ')';
+            button.textContent = baseLabel + ' (' + format(remaining) + ')';
         } else {
             button.disabled = false;
             button.textContent = baseLabel;

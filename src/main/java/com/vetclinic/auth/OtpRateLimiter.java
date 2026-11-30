@@ -1,23 +1,32 @@
 package com.vetclinic.auth;
 
-import com.vetclinic.auth.repository.OtpCodeRepository;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Limits how often a login code can be requested for one destination:
- * at least {@link #MIN_INTERVAL} between two codes and at most {@link #MAX_PER_WINDOW} per {@link #WINDOW}.
- * <p>
- * The limit uses both the {@code otp_codes} table (every browser) and the request history in the caller's
- * session. The session part is what makes unregistered contacts behave like registered ones: they have no
- * rows in the table, but they still get the same wait messages.
+ * One in-memory, thread-safe store for every login limit. It never looks at the database, so a contact that is
+ * not registered is limited in exactly the same way (and gets exactly the same messages) as a registered one.
+ * <ul>
+ *   <li><b>Per contact</b> (normalized e-mail or phone): at least {@link #MIN_INTERVAL} between two codes, at
+ *       most {@link #MAX_PER_WINDOW} codes per {@link #WINDOW}, and at most {@link #MAX_FAILED_ATTEMPTS} wrong
+ *       codes until the next code is issued.</li>
+ *   <li><b>Per client address</b>: at most {@link #IP_MAX_CODE_REQUESTS} code requests and
+ *       {@link #IP_MAX_VERIFY_ATTEMPTS} verify attempts per {@link #IP_WINDOW}, over all contacts.</li>
+ * </ul>
+ * Every change goes through {@link ConcurrentHashMap#compute}, so parallel requests cannot slip past a limit.
+ * The entries are immutable records that are replaced, never edited. Expired entries are removed by a sweep that
+ * runs at most once per {@link #SWEEP_INTERVAL} (on the next call, no scheduler needed). The map is capped at
+ * {@link #MAX_ENTRIES} keys: when it is full, requests for a key that is not stored yet are refused until the
+ * sweep frees space. The state is lost on restart and is not shared between instances.
  */
 @Component
 public class OtpRateLimiter {
@@ -25,7 +34,20 @@ public class OtpRateLimiter {
     static final Duration MIN_INTERVAL = Duration.ofSeconds(60);
     static final Duration WINDOW = Duration.ofHours(1);
     static final int MAX_PER_WINDOW = 5;
-    static final String TOO_MANY_MESSAGE = "Too many codes requested. Please try again in an hour.";
+    static final int MAX_FAILED_ATTEMPTS = 5;
+
+    static final Duration IP_WINDOW = Duration.ofMinutes(10);
+    static final int IP_MAX_CODE_REQUESTS = 10;
+    static final int IP_MAX_VERIFY_ATTEMPTS = 30;
+
+    static final int MAX_ENTRIES = 50_000;
+    static final Duration SWEEP_INTERVAL = Duration.ofMinutes(1);
+
+    static final String BUSY_MESSAGE = "The service is busy. Please try again later.";
+
+    private static final String CONTACT = "contact:";
+    private static final String IP_CODE_REQUESTS = "ip-codes:";
+    private static final String IP_VERIFY_ATTEMPTS = "ip-verify:";
 
     /** @param waitSeconds how long to wait before the next request (0 when allowed) */
     public record Decision(boolean allowed, long waitSeconds, String message) {
@@ -35,60 +57,214 @@ public class OtpRateLimiter {
         }
 
         static Decision tooSoon(long seconds) {
-            String unit = seconds == 1 ? "second" : "seconds";
             return new Decision(false, seconds,
-                    String.format(Locale.ROOT, "Please wait %d %s before requesting a new code", seconds, unit));
+                    String.format(Locale.ROOT, "Please wait %s before requesting a new code", humanize(seconds)));
         }
 
-        static Decision tooMany() {
-            return new Decision(false, WINDOW.toSeconds(), TOO_MANY_MESSAGE);
+        static Decision tooManyCodes(long seconds) {
+            return new Decision(false, seconds,
+                    String.format(Locale.ROOT, "Too many codes requested. Please try again in %s.", humanize(seconds)));
+        }
+
+        static Decision tooManyRequests(long seconds) {
+            return new Decision(false, seconds,
+                    String.format(Locale.ROOT, "Too many requests. Please try again in %s.", humanize(seconds)));
+        }
+
+        static Decision busy() {
+            return new Decision(false, SWEEP_INTERVAL.toSeconds(), BUSY_MESSAGE);
         }
     }
 
-    private final OtpCodeRepository otpCodeRepository;
-    private final Clock clock;
+    /**
+     * Result of {@link #reserveVerifyAttempt}.
+     *
+     * @param allowed      false when the contact is already locked; the code must not be checked at all
+     * @param lastAttempt  true when this was the final allowed attempt, so a wrong code locks the contact now
+     */
+    public record Attempt(boolean allowed, boolean lastAttempt) {
+    }
 
-    public OtpRateLimiter(OtpCodeRepository otpCodeRepository, Clock clock) {
-        this.otpCodeRepository = otpCodeRepository;
+    /** Immutable state of one key. {@code times} are the accepted requests inside the window, oldest first. */
+    private record Entry(List<Instant> times, int failedAttempts, Instant expiresAt) {
+    }
+
+    private final Clock clock;
+    private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
+    private final AtomicLong lastSweepMillis = new AtomicLong();
+
+    public OtpRateLimiter(Clock clock) {
         this.clock = clock;
     }
 
+    // ---- code requests per contact ----
+
     /** Checks the limits without counting a request (used to show the countdown). */
-    public Decision check(String contact, OtpRequestHistory history) {
+    public Decision check(String contact) {
         Instant now = clock.instant();
-        Instant windowStart = now.minus(WINDOW);
-        List<Instant> fromSession = history.recent(contact, now, WINDOW);
+        Entry entry = entries.get(CONTACT + contact);
+        return entry == null ? Decision.allow() : evaluate(recent(entry.times(), now, WINDOW), now);
+    }
 
-        // Every request that sent a code is in both places, so the larger number is the real one.
-        long count = Math.max(otpCodeRepository.countByDestinationAndCreatedAtAfter(
-                contact, windowStart.atOffset(ZoneOffset.UTC)), fromSession.size());
-        if (count >= MAX_PER_WINDOW) {
-            return Decision.tooMany();
+    /**
+     * Checks the limits and, when the request is allowed, counts it and clears the wrong-code counter, all in one
+     * atomic step.
+     */
+    public Decision tryAcquire(String contact) {
+        Instant now = clock.instant();
+        String key = CONTACT + contact;
+        if (isFull(key, now)) {
+            return Decision.busy();
         }
+        AtomicReference<Decision> result = new AtomicReference<>();
+        entries.compute(key, (k, existing) -> {
+            List<Instant> times = existing == null ? List.of() : recent(existing.times(), now, WINDOW);
+            Decision decision = evaluate(times, now);
+            result.set(decision);
+            if (!decision.allowed()) {
+                return existing;
+            }
+            List<Instant> updated = new ArrayList<>(times);
+            updated.add(now);
+            return new Entry(List.copyOf(updated), 0, now.plus(WINDOW));
+        });
+        return result.get();
+    }
 
-        Optional<Instant> lastInDatabase = otpCodeRepository.findTopByDestinationOrderByCreatedAtDesc(contact)
-                .map(otp -> otp.getCreatedAt().toInstant());
-        Optional<Instant> lastInSession = fromSession.stream().max(Instant::compareTo);
-        Optional<Instant> last = lastInDatabase.isPresent() && lastInSession.isPresent()
-                ? Optional.of(lastInDatabase.get().isAfter(lastInSession.get()) ? lastInDatabase.get() : lastInSession.get())
-                : lastInDatabase.or(() -> lastInSession);
-
-        if (last.isPresent()) {
-            Duration elapsed = Duration.between(last.get(), now);
-            if (elapsed.compareTo(MIN_INTERVAL) < 0) {
-                long wait = MIN_INTERVAL.minus(elapsed).plusMillis(999).toSeconds();
-                return Decision.tooSoon(Math.min(Math.max(wait, 1), MIN_INTERVAL.toSeconds()));
+    private static Decision evaluate(List<Instant> times, Instant now) {
+        if (times.size() >= MAX_PER_WINDOW) {
+            return Decision.tooManyCodes(secondsUntil(times.get(0).plus(WINDOW), now));
+        }
+        if (!times.isEmpty()) {
+            Instant next = times.get(times.size() - 1).plus(MIN_INTERVAL);
+            if (next.isAfter(now)) {
+                return Decision.tooSoon(secondsUntil(next, now));
             }
         }
         return Decision.allow();
     }
 
-    /** Checks the limits and, when the request is allowed, counts it in the session history. */
-    public Decision tryAcquire(String contact, OtpRequestHistory history) {
-        Decision decision = check(contact, history);
-        if (decision.allowed()) {
-            history.record(contact, clock.instant(), WINDOW);
+    // ---- wrong codes per contact ----
+
+    /**
+     * Takes one verify attempt before the code is compared, so parallel guesses cannot all be checked: only
+     * {@link #MAX_FAILED_ATTEMPTS} of them get through until a new code is issued.
+     */
+    public Attempt reserveVerifyAttempt(String contact) {
+        Instant now = clock.instant();
+        String key = CONTACT + contact;
+        if (isFull(key, now)) {
+            return new Attempt(false, false);
         }
-        return decision;
+        AtomicReference<Attempt> result = new AtomicReference<>();
+        entries.compute(key, (k, existing) -> {
+            Entry current = existing == null ? new Entry(List.of(), 0, now.plus(WINDOW)) : existing;
+            if (current.failedAttempts() >= MAX_FAILED_ATTEMPTS) {
+                result.set(new Attempt(false, false));
+                return current;
+            }
+            int attempts = current.failedAttempts() + 1;
+            result.set(new Attempt(true, attempts >= MAX_FAILED_ATTEMPTS));
+            return new Entry(current.times(), attempts, now.plus(WINDOW));
+        });
+        return result.get();
+    }
+
+    /** A correct code was entered: forgets the wrong attempts but keeps the code-request history. */
+    public void clearFailedAttempts(String contact) {
+        entries.computeIfPresent(CONTACT + contact,
+                (k, existing) -> new Entry(existing.times(), 0, existing.expiresAt()));
+    }
+
+    // ---- per client address ----
+
+    /** Counts a code request (POST /login or /login/resend) from this address. */
+    public Decision tryAcquireCodeRequestFromAddress(String address) {
+        return tryAcquireAddress(IP_CODE_REQUESTS + address, IP_MAX_CODE_REQUESTS);
+    }
+
+    /** Counts a verify attempt (POST /login/verify) from this address. */
+    public Decision tryAcquireVerifyFromAddress(String address) {
+        return tryAcquireAddress(IP_VERIFY_ATTEMPTS + address, IP_MAX_VERIFY_ATTEMPTS);
+    }
+
+    private Decision tryAcquireAddress(String key, int max) {
+        Instant now = clock.instant();
+        if (isFull(key, now)) {
+            return Decision.busy();
+        }
+        AtomicReference<Decision> result = new AtomicReference<>();
+        entries.compute(key, (k, existing) -> {
+            List<Instant> times = existing == null ? List.of() : recent(existing.times(), now, IP_WINDOW);
+            if (times.size() >= max) {
+                result.set(Decision.tooManyRequests(secondsUntil(times.get(0).plus(IP_WINDOW), now)));
+                return existing;
+            }
+            List<Instant> updated = new ArrayList<>(times);
+            updated.add(now);
+            result.set(Decision.allow());
+            return new Entry(List.copyOf(updated), 0, now.plus(IP_WINDOW));
+        });
+        return result.get();
+    }
+
+    // ---- housekeeping ----
+
+    /**
+     * True when the key is new and the map is at its cap even after removing expired entries. The cap is a soft
+     * limit: threads that pass this check at the same moment can overshoot it by at most their own number.
+     */
+    private boolean isFull(String key, Instant now) {
+        sweepIfDue(now);
+        if (entries.containsKey(key) || entries.size() < MAX_ENTRIES) {
+            return false;
+        }
+        sweep(now);
+        return entries.size() >= MAX_ENTRIES && !entries.containsKey(key);
+    }
+
+    private void sweepIfDue(Instant now) {
+        long last = lastSweepMillis.get();
+        long nowMillis = now.toEpochMilli();
+        if (nowMillis - last >= SWEEP_INTERVAL.toMillis() && lastSweepMillis.compareAndSet(last, nowMillis)) {
+            sweep(now);
+        }
+    }
+
+    private void sweep(Instant now) {
+        // Removes an entry only if it is still the same object, so an entry updated meanwhile is kept.
+        entries.entrySet().removeIf(e -> !e.getValue().expiresAt().isAfter(now));
+    }
+
+    /** Forgets everything; tests share one application context and need a clean store. */
+    void reset() {
+        entries.clear();
+        lastSweepMillis.set(0);
+    }
+
+    int size() {
+        return entries.size();
+    }
+
+    // ---- helpers ----
+
+    private static List<Instant> recent(List<Instant> times, Instant now, Duration window) {
+        Instant limit = now.minus(window);
+        return times.stream().filter(time -> time.isAfter(limit)).toList();
+    }
+
+    /** Whole seconds until {@code target}, rounded up, at least 1. */
+    private static long secondsUntil(Instant target, Instant now) {
+        long millis = Duration.between(now, target).toMillis();
+        return Math.max(1, (millis + 999) / 1000);
+    }
+
+    /** "1 second", "45 seconds", "1 minute", "37 minutes": waits over a minute are shown in minutes. */
+    static String humanize(long seconds) {
+        if (seconds <= 60) {
+            return seconds == 1 ? "1 second" : seconds + " seconds";
+        }
+        long minutes = (seconds + 59) / 60;
+        return minutes + " minutes";
     }
 }

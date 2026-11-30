@@ -3,3 +3,8 @@ spring:
   flyway:
     # Schema only: tests never load the demo seed data.
     locations: classpath:db/migration
+
+vetclinic:
+  notification:
+    # Tests read the outbox right after a request, so the message is sent before the call returns.
+    async: false
