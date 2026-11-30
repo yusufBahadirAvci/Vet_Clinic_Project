@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class VaccinationStatusCalculator {
 
-    static final int DUE_SOON_DAYS = 30;
+    public static final int DUE_SOON_DAYS = 30;
 
     private final Clock clock;
 

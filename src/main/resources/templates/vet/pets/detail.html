@@ -78,11 +78,63 @@
 
     <section class="mt-4" id="vaccinations">
         <h2 class="h5">Vaccinations</h2>
-        <!-- Filled in Y4 (vaccination timeline and "Add vaccination" form) -->
-        <p class="text-muted">No vaccination records yet.</p>
+        <p th:if="${#lists.isEmpty(vaccinations.timeline)}" class="text-muted">No vaccination records yet.</p>
+        <div class="table-responsive" th:unless="${#lists.isEmpty(vaccinations.timeline)}">
+            <table class="table table-hover align-middle">
+                <thead>
+                <tr>
+                    <th scope="col">Vaccine</th>
+                    <th scope="col">Date given</th>
+                    <th scope="col">Next due date</th>
+                    <th scope="col">Veterinarian</th>
+                    <th scope="col">Lot number</th>
+                    <th scope="col">Status</th>
+                    <th scope="col"><span class="visually-hidden">Actions</span></th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="v : ${vaccinations.timeline}">
+                    <td>
+                        <span th:text="${v.vaccineName}">Rabies</span>
+                        <div class="small text-muted" th:if="${v.notes}" th:text="${v.notes}">Notes</div>
+                    </td>
+                    <td class="text-nowrap" th:text="${#temporals.format(v.administeredAt, 'dd.MM.yyyy')}">01.01.2026</td>
+                    <td class="text-nowrap" th:text="${v.nextDueDate != null} ? ${#temporals.format(v.nextDueDate, 'dd.MM.yyyy')} : '–'">01.01.2027</td>
+                    <td th:text="${v.vetName}">Dr. Vet</td>
+                    <td th:text="${v.lotNumber} ?: '–'">LOT-1</td>
+                    <td>
+                        <th:block th:switch="${v.status.name()}">
+                            <span th:case="'OVERDUE'" class="badge text-bg-danger">Overdue</span>
+                            <span th:case="'DUE_SOON'" class="badge text-bg-warning">Due soon</span>
+                            <span th:case="'OK'" class="badge text-bg-success">Up to date</span>
+                            <span th:case="*" class="badge text-bg-secondary">Completed</span>
+                        </th:block>
+                    </td>
+                    <td class="text-nowrap text-end">
+                        <a class="btn btn-sm btn-outline-success" th:href="@{/vet/vaccinations/{id}/edit(id=${v.id})}"
+                           th:attr="aria-label=|Edit ${v.vaccineName}|">Edit</a>
+                        <a class="btn btn-sm btn-outline-danger" th:href="@{/vet/vaccinations/{id}/delete(id=${v.id})}"
+                           th:attr="aria-label=|Delete ${v.vaccineName}|">Delete</a>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card mt-3">
+            <div class="card-body">
+                <h3 class="h6 card-title">Add vaccination</h3>
+                <form th:object="${vaccinationForm}" method="post" novalidate data-vaccination-form
+                      th:action="@{/vet/pets/{id}/vaccinations(id=${pet.id})}">
+                    <div th:replace="~{vet/vaccinations/_fields :: fields(${vaccinations.vaccineOptions}, 'Leave blank to calculate it from the repeat interval.')}"></div>
+                    <button type="submit" class="btn btn-success mt-3">Add vaccination</button>
+                </form>
+            </div>
+        </div>
     </section>
 </main>
 
+<script th:src="@{/js/vaccination-form.js}" defer></script>
 <footer th:replace="~{fragments/layout :: footer}"></footer>
 </body>
 </html>
