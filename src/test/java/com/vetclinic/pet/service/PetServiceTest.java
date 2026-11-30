@@ -7,6 +7,7 @@ import com.vetclinic.pet.domain.Gender;
 import com.vetclinic.pet.domain.Pet;
 import com.vetclinic.pet.domain.Species;
 import com.vetclinic.pet.repository.PetRepository;
+import com.vetclinic.pet.web.AllowedPhotoUrl;
 import com.vetclinic.pet.web.OwnerOption;
 import com.vetclinic.pet.web.PetDetails;
 import com.vetclinic.pet.web.PetForm;
@@ -16,6 +17,8 @@ import com.vetclinic.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -133,6 +136,61 @@ class PetServiceTest {
         assertThat(pet.getColor()).isNull();
         assertThat(pet.getMicrochipNo()).isNull();
         assertThat(pet.getPhotoUrl()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://example.com/a.png", "javascript:alert(1)", "data:image/png;base64,AAAA",
+            "//evil.example/x.png"})
+    void disallowedPhotoUrlIsRejectedOnCreateAndUpdate(String url) {
+        Pet existing = pet(5L, null);
+        existing.setPhotoUrl("/images/old.png");
+        when(petRepository.findById(5L)).thenReturn(Optional.of(existing));
+        PetForm form = form("Renamed");
+        form.setPhotoUrl(url);
+
+        assertThatThrownBy(() -> petService.create(form))
+                .isInstanceOf(FieldValidationException.class)
+                .extracting(e -> ((FieldValidationException) e).getFieldErrors(), MAP)
+                .containsEntry("photoUrl", AllowedPhotoUrl.MESSAGE);
+        assertThatThrownBy(() -> petService.update(5L, form))
+                .isInstanceOf(FieldValidationException.class)
+                .extracting(e -> ((FieldValidationException) e).getFieldErrors(), MAP)
+                .containsEntry("photoUrl", AllowedPhotoUrl.MESSAGE);
+        verify(petRepository, never()).save(any());
+        assertThat(existing.getPhotoUrl()).isEqualTo("/images/old.png");
+        assertThat(existing.getName()).isEqualTo("Max");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://example.com/a.png", "/images/cat.png", " /images/cat.png "})
+    void allowedPhotoUrlIsStoredTrimmedOnCreateAndUpdate(String url) {
+        Pet existing = pet(5L, null);
+        when(petRepository.findById(5L)).thenReturn(Optional.of(existing));
+        when(petRepository.save(any(Pet.class))).thenAnswer(inv -> inv.getArgument(0));
+        PetForm form = form("Max");
+        form.setPhotoUrl(url);
+
+        petService.create(form);
+        petService.update(5L, form);
+
+        ArgumentCaptor<Pet> saved = ArgumentCaptor.forClass(Pet.class);
+        verify(petRepository).save(saved.capture());
+        assertThat(saved.getValue().getPhotoUrl()).isEqualTo(url.trim());
+        assertThat(existing.getPhotoUrl()).isEqualTo(url.trim());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void blankPhotoUrlClearsTheStoredOne(String url) {
+        Pet existing = pet(5L, null);
+        existing.setPhotoUrl("http://example.com/old.png");
+        when(petRepository.findById(5L)).thenReturn(Optional.of(existing));
+        PetForm form = form("Max");
+        form.setPhotoUrl(url);
+
+        petService.update(5L, form);
+
+        assertThat(existing.getPhotoUrl()).isNull();
     }
 
     @Test
