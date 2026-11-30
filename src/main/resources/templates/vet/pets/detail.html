@@ -60,9 +60,19 @@
                 </div>
             </div>
         </div>
-        <div class="col-12 col-lg-4" th:if="${pet.photoUrl}">
-            <img th:src="${pet.photoUrl}" th:alt="|Photo of ${pet.name}|" class="img-fluid rounded border"
-                 referrerpolicy="no-referrer">
+        <div class="col-12 col-lg-4"
+             th:with="photoAllowed=${T(com.vetclinic.common.PhotoUrls).isAllowed(pet.photoUrl)}">
+            <img th:if="${photoAllowed}" th:src="${pet.photoUrl}" th:alt="|Photo of ${pet.name}|"
+                 class="img-fluid rounded border" referrerpolicy="no-referrer">
+            <div th:unless="${photoAllowed}"
+                 class="pet-photo pet-icon rounded border d-flex align-items-center justify-content-center"
+                 aria-hidden="true" th:switch="${pet.species}">
+                <span th:case="'Cat'">🐱</span>
+                <span th:case="'Dog'">🐶</span>
+                <span th:case="'Bird'">🐦</span>
+                <span th:case="'Rabbit'">🐰</span>
+                <span th:case="*">🐾</span>
+            </div>
         </div>
     </div>
 

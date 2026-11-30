@@ -74,8 +74,8 @@
 
                     <div class="col-12 col-md-6">
                         <label for="photoUrl" class="form-label">Photo URL <span class="text-muted">(optional)</span></label>
-                        <input type="url" class="form-control" th:field="*{photoUrl}" th:errorclass="is-invalid"
-                               maxlength="500" placeholder="https://…">
+                        <input type="text" class="form-control" th:field="*{photoUrl}" th:errorclass="is-invalid"
+                               maxlength="500" placeholder="https://... or /images/...">
                         <div class="invalid-feedback" th:errors="*{photoUrl}"></div>
                     </div>
 

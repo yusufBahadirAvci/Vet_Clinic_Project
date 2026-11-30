@@ -49,7 +49,7 @@ public class PetForm {
     private boolean neutered;
 
     @Size(max = 500, message = "The photo URL can be at most 500 characters.")
-    @Pattern(regexp = "^(\\s*|https?://\\S+)$", message = "The photo URL must start with http:// or https://.")
+    @AllowedPhotoUrl
     private String photoUrl;
 
     /** null = no owner. */

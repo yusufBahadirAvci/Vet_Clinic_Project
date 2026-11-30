@@ -1,12 +1,14 @@
 package com.vetclinic.pet.service;
 
 import com.vetclinic.common.AgeFormatter;
+import com.vetclinic.common.PhotoUrls;
 import com.vetclinic.common.exception.FieldValidationException;
 import com.vetclinic.common.exception.NotFoundException;
 import com.vetclinic.common.web.EnumLabels;
 import com.vetclinic.pet.domain.Pet;
 import com.vetclinic.pet.repository.PetRepository;
 import com.vetclinic.pet.repository.PetSpecifications;
+import com.vetclinic.pet.web.AllowedPhotoUrl;
 import com.vetclinic.pet.web.OwnerOption;
 import com.vetclinic.pet.web.PetDetails;
 import com.vetclinic.pet.web.PetFilter;
@@ -163,6 +165,11 @@ public class PetService {
             }
         }
 
+        String photoUrl = blankToNull(form.getPhotoUrl());
+        if (photoUrl != null && !PhotoUrls.isAllowed(photoUrl)) {
+            errors.put("photoUrl", AllowedPhotoUrl.MESSAGE);
+        }
+
         User owner = null;
         if (form.getOwnerId() != null) {
             owner = userRepository.findById(form.getOwnerId()).filter(u -> u.getRole() == Role.OWNER).orElse(null);
@@ -186,7 +193,7 @@ public class PetService {
         pet.setColor(blankToNull(form.getColor()));
         pet.setMicrochipNo(microchip);
         pet.setNeutered(form.isNeutered());
-        pet.setPhotoUrl(blankToNull(form.getPhotoUrl()));
+        pet.setPhotoUrl(photoUrl);
         pet.setOwner(owner);
     }
 

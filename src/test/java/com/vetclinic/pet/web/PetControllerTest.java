@@ -5,6 +5,9 @@ import com.vetclinic.common.exception.FieldValidationException;
 import com.vetclinic.common.exception.NotFoundException;
 import com.vetclinic.pet.service.PetService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -20,6 +23,7 @@ import java.util.List;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -28,6 +32,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(PetController.class)
@@ -120,15 +125,86 @@ class PetControllerTest {
         mockMvc.perform(get("/vet/pets")).andExpect(status().isForbidden());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"http://example.com/a.png", "javascript:alert(1)", "data:image/png;base64,AAAA",
+            "//evil.example/x.png"})
+    void disallowedPhotoUrlIsAFieldError(String url) throws Exception {
+        for (String path : List.of("/vet/pets/new", "/vet/pets/5/edit")) {
+            mockMvc.perform(validPet(path).param("photoUrl", url))
+                    .andExpect(status().isOk())
+                    .andExpect(model().attributeHasFieldErrors("petForm", "photoUrl"))
+                    .andExpect(content().string(containsString("Photo URL must start with https:// or /images/")));
+        }
+        verify(petService, never()).create(any());
+        verify(petService, never()).update(any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://example.com/a.png", "/images/cat.png", " /images/cat.png ", "", "  "})
+    void allowedOrBlankPhotoUrlIsAccepted(String url) throws Exception {
+        when(petService.create(any(PetForm.class))).thenReturn(5L);
+
+        for (String path : List.of("/vet/pets/new", "/vet/pets/5/edit")) {
+            mockMvc.perform(validPet(path).param("photoUrl", url))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(redirectedUrl("/vet/pets/5"));
+        }
+        verify(petService).create(any(PetForm.class));
+        verify(petService).update(eq(5L), any(PetForm.class));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"http://example.com/a.png", "javascript:alert(1)", "data:image/png;base64,AAAA",
+            "//evil.example/x.png"})
+    void detailShowsTheSpeciesIconInsteadOfADisallowedPhoto(String url) throws Exception {
+        when(petService.getDetails(1L)).thenReturn(details(1L, null, url));
+
+        mockMvc.perform(get("/vet/pets/1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("<img"))))
+                .andExpect(content().string(containsString("pet-icon")))
+                .andExpect(content().string(containsString("🐶")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://example.com/a.png", "/images/cat.png"})
+    void detailShowsAnAllowedPhoto(String url) throws Exception {
+        when(petService.getDetails(1L)).thenReturn(details(1L, null, url));
+
+        mockMvc.perform(get("/vet/pets/1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("src=\"" + url + "\"")))
+                .andExpect(content().string(not(containsString("pet-icon"))));
+    }
+
+    @Test
+    void photoUrlInputIsTextSoTheBrowserAcceptsLocalPaths() throws Exception {
+        when(petService.newForm(null)).thenReturn(new PetForm());
+
+        mockMvc.perform(get("/vet/pets/new"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("type=\"url\""))))
+                .andExpect(content().string(containsString("placeholder=\"https://... or /images/...\"")));
+    }
+
     private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder validPet() {
-        return post("/vet/pets/new").with(csrf())
+        return validPet("/vet/pets/new");
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder validPet(String path) {
+        return post(path).with(csrf())
                 .param("name", "Max").param("species", "DOG").param("gender", "MALE")
                 .param("birthDate", "2022-05-01");
     }
 
     private static PetDetails details(Long id, Long ownerId) {
+        return details(id, ownerId, null);
+    }
+
+    private static PetDetails details(Long id, Long ownerId, String photoUrl) {
         return new PetDetails(id, "Buddy", "Dog", "Mixed breed", "Male", LocalDate.of(2024, 10, 31), "2 years",
-                "Brown", null, true, null, ownerId, ownerId == null ? null : "Ayşe Demir",
+                "Brown", null, true, photoUrl, ownerId, ownerId == null ? null : "Ayşe Demir",
                 ownerId == null ? null : "ayse@example.com", null);
     }
 }
