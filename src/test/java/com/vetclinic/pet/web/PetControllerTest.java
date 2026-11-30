@@ -126,9 +126,19 @@ class PetControllerTest {
 
         mockMvc.perform(get("/vet/pets/1"))
                 .andExpect(content().string(containsString("Create adoption listing")))
+                .andExpect(content().string(containsString("/vet/adoptions/new?petId=1")))
                 .andExpect(content().string(containsString("2 years")))
                 .andExpect(content().string(containsString("No vaccination records yet.")));
         mockMvc.perform(get("/vet/pets/2"))
+                .andExpect(content().string(not(containsString("Create adoption listing"))));
+    }
+
+    @Test
+    void petWithAListingLinksToItInsteadOfTheCreateForm() throws Exception {
+        when(petService.getDetails(1L)).thenReturn(details(1L, null, null, 7L));
+
+        mockMvc.perform(get("/vet/pets/1"))
+                .andExpect(content().string(containsString("/vet/adoptions/7")))
                 .andExpect(content().string(not(containsString("Create adoption listing"))));
     }
 
@@ -216,8 +226,12 @@ class PetControllerTest {
     }
 
     private static PetDetails details(Long id, Long ownerId, String photoUrl) {
+        return details(id, ownerId, photoUrl, null);
+    }
+
+    private static PetDetails details(Long id, Long ownerId, String photoUrl, Long listingId) {
         return new PetDetails(id, "Buddy", "Dog", "Mixed breed", "Male", LocalDate.of(2024, 10, 31), "2 years",
                 "Brown", null, true, photoUrl, ownerId, ownerId == null ? null : "Ayşe Demir",
-                ownerId == null ? null : "ayse@example.com", null);
+                ownerId == null ? null : "ayse@example.com", null, listingId);
     }
 }

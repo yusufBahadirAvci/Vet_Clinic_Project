@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${listing.title})}"></head>
+<body class="d-flex flex-column min-vh-100">
+<nav th:replace="~{fragments/layout :: navbar}"></nav>
+
+<main class="container py-4 flex-grow-1">
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a th:href="@{/vet/adoptions}">Listings</a></li>
+            <li class="breadcrumb-item active" aria-current="page" th:text="${listing.title}">Listing</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h1 class="h3 mb-0">
+            <span th:text="${listing.title}">Title</span>
+            <span th:replace="~{fragments/listing-card :: status(${listing.status}, ${listing.statusLabel})}"></span>
+        </h1>
+        <div class="d-flex flex-wrap gap-2">
+            <a th:if="${listing.visible}" class="btn btn-outline-secondary"
+               th:href="@{/adoptions/{id}(id=${listing.id})}">Public page</a>
+            <a th:if="${listing.editable}" class="btn btn-outline-success"
+               th:href="@{/vet/adoptions/{id}/edit(id=${listing.id})}">Edit</a>
+            <!-- Only the transitions the State object allows -->
+            <form th:each="a : ${listing.actions}" method="post"
+                  th:action="@{/vet/adoptions/{id}/{action}(id=${listing.id},action=${a.path()})}"
+                  th:attr="data-confirm=${a.name() == 'CLOSE' ? 'Close this listing? It will no longer be public.' : null}">
+                <button type="submit" th:switch="${a.name()}"
+                        th:class="${a.name() == 'CLOSE'} ? 'btn btn-outline-danger' : 'btn btn-success'">
+                    <th:block th:case="'PUBLISH'">Publish</th:block>
+                    <th:block th:case="'RESERVE'">Reserve for interview</th:block>
+                    <th:block th:case="'RELEASE'">Put back online</th:block>
+                    <th:block th:case="'CLOSE'">Close listing</th:block>
+                    <th:block th:case="'REOPEN'">Reopen as draft</th:block>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-12 col-lg-8">
+            <div class="card h-100">
+                <div class="card-body">
+                    <dl class="row mb-0">
+                        <dt class="col-sm-4">Pet</dt>
+                        <dd class="col-sm-8">
+                            <a th:href="@{/vet/pets/{id}(id=${listing.petId})}" th:text="${listing.petName}">Buddy</a>
+                            <span class="text-muted" th:text="|· ${listing.species}|">· Dog</span>
+                        </dd>
+                        <dt class="col-sm-4">Created</dt>
+                        <dd class="col-sm-8"
+                            th:text="${#temporals.format(listing.createdAt, 'dd.MM.yyyy HH:mm')} + ' by ' + ${listing.createdBy}">01.01.2026</dd>
+                        <dt class="col-sm-4">Last updated</dt>
+                        <dd class="col-sm-8" th:text="${#temporals.format(listing.updatedAt, 'dd.MM.yyyy HH:mm')}">01.01.2026</dd>
+                        <dt class="col-sm-4">Description</dt>
+                        <dd class="col-sm-8 mb-0 text-break" th:text="${listing.description}">Description</dd>
+                    </dl>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-4">
+            <div th:replace="~{fragments/listing-card :: photo(${listing.photoUrl}, ${listing.petName}, ${listing.species})}"></div>
+        </div>
+    </div>
+
+    <section class="mt-4" id="applications">
+        <h2 class="h5">Applications</h2>
+        <p th:if="${#lists.isEmpty(listing.applications)}" class="text-muted">No applications yet.</p>
+        <div class="table-responsive" th:unless="${#lists.isEmpty(listing.applications)}">
+            <table class="table table-hover align-middle">
+                <thead>
+                <tr>
+                    <th scope="col">Applicant</th>
+                    <th scope="col">Message</th>
+                    <th scope="col">Date</th>
+                    <th scope="col">Status</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="a : ${listing.applications}">
+                    <td>
+                        <span th:text="${a.name}">Name</span>
+                        <div class="small text-muted" th:if="${a.email}" th:text="${a.email}">mail</div>
+                        <div class="small text-muted" th:if="${a.phone}" th:text="${a.phone}">phone</div>
+                    </td>
+                    <td class="text-break" th:text="${a.message} ?: '–'">Message</td>
+                    <td class="text-nowrap" th:text="${#temporals.format(a.appliedAt, 'dd.MM.yyyy HH:mm')}">01.01.2026</td>
+                    <td th:switch="${a.status.name()}">
+                        <span th:case="'PENDING'" class="badge text-bg-warning" th:text="${a.statusLabel}">Pending</span>
+                        <span th:case="'APPROVED'" class="badge text-bg-success" th:text="${a.statusLabel}">Approved</span>
+                        <span th:case="*" class="badge text-bg-secondary" th:text="${a.statusLabel}">Rejected</span>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

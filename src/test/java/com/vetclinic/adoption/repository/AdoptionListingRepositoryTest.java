@@ -94,6 +94,21 @@ class AdoptionListingRepositoryTest extends AbstractIntegrationTest {
         assertThat(reloaded.getUpdatedAt()).isAtSameInstantAs(later);
     }
 
+    @Test
+    void latestListingsAreTheThreeNewestActiveOnes() {
+        AdoptionListing oldest = listingRepository.save(listing(newPet("A"), vet, ListingStatus.ACTIVE));
+        AdoptionListing second = listingRepository.save(listing(newPet("B"), vet, ListingStatus.ACTIVE));
+        AdoptionListing third = listingRepository.save(listing(newPet("C"), vet, ListingStatus.ACTIVE));
+        AdoptionListing newest = listingRepository.save(listing(newPet("D"), vet, ListingStatus.ACTIVE));
+        listingRepository.save(listing(newPet("E"), vet, ListingStatus.RESERVED));
+        listingRepository.flush();
+
+        // created_at is the same for the whole test transaction, so the id decides.
+        assertThat(listingRepository.findTop3ByStatusOrderByCreatedAtDescIdDesc(ListingStatus.ACTIVE))
+                .containsExactly(newest, third, second)
+                .doesNotContain(oldest);
+    }
+
     private Pet newPet(String name) {
         return petRepository.save(pet(name, Species.DOG, null));
     }
