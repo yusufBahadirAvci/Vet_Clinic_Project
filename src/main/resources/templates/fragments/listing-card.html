@@ -7,7 +7,7 @@
      th:with="photoAllowed=${T(com.vetclinic.common.PhotoUrls).isAllowed(url)}">
     <img th:if="${photoAllowed}" th:src="${url}" th:alt="|Photo of ${name}|" class="object-fit-cover"
          referrerpolicy="no-referrer">
-    <div th:unless="${photoAllowed}" class="display-1 d-flex align-items-center justify-content-center"
+    <div th:unless="${photoAllowed}" class="pet-frame-icon d-flex align-items-center justify-content-center"
          aria-hidden="true" th:switch="${species}">
         <span th:case="'Cat'">🐱</span>
         <span th:case="'Dog'">🐶</span>

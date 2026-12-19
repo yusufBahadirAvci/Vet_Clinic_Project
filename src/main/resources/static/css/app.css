@@ -458,6 +458,27 @@ a.card:hover,
 
 .pet-frame {
     background: linear-gradient(135deg, #ccfbf1 0%, #fef3c7 100%);
+    container-type: inline-size;
+}
+
+/* Species icon when there is no photo: a white bubble that grows with the card (cqw = % of the frame width). */
+.pet-frame-icon > span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 52%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.8);
+    box-shadow: 0 14px 30px rgba(15, 61, 62, 0.12);
+    font-size: 5rem;
+    font-size: 30cqw;
+    line-height: 1;
+    transition: transform 0.3s ease;
+}
+
+.listing-card:hover .pet-frame-icon > span {
+    transform: scale(1.06) rotate(-4deg);
 }
 
 .listing-card {
