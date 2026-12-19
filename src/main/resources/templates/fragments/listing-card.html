@@ -3,7 +3,7 @@
 <body>
 
 <!-- Photo with a fixed ratio; an icon of the species when there is no allowed photo URL -->
-<div th:fragment="photo(url, name, species)" class="ratio ratio-4x3 bg-light rounded overflow-hidden"
+<div th:fragment="photo(url, name, species)" class="ratio ratio-4x3 pet-frame rounded-4 overflow-hidden"
      th:with="photoAllowed=${T(com.vetclinic.common.PhotoUrls).isAllowed(url)}">
     <img th:if="${photoAllowed}" th:src="${url}" th:alt="|Photo of ${name}|" class="object-fit-cover"
          referrerpolicy="no-referrer">
@@ -18,9 +18,9 @@
 </div>
 
 <!-- Card of one listing (ListingCard); used by the adoption list and the home page -->
-<div th:fragment="card(l)" class="card h-100 shadow-sm">
+<div th:fragment="card(l)" class="card h-100 listing-card card-hover">
     <div th:replace="~{fragments/listing-card :: photo(${l.photoUrl}, ${l.petName}, ${l.species})}"></div>
-    <div class="card-body">
+    <div class="card-body p-4">
         <h3 class="h5 card-title">
             <a class="stretched-link text-decoration-none text-reset" th:href="@{/adoptions/{id}(id=${l.id})}"
                th:text="${l.title}">Title</a>
