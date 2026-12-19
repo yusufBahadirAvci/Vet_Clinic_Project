@@ -106,7 +106,7 @@
   - Status changes, edits and applications lock the listing row (`PESSIMISTIC_WRITE`). A second PENDING application on the same listing with the same normalized e-mail **or** phone is rejected; after a rejection the visitor may apply again.
   - After applying, the visitor is redirected to `/adoptions/application-received`, which the existing `/adoptions/*` access rule covers.
   - Closing a listing in Y5 leaves its pending applications PENDING.
-- **Follow-up (Y6):** closing a listing will reject its pending applications and publish `ApplicationRejectedEvent` for each of them.
+- **Follow-up (Y6, done, see decision 18):** closing a listing rejects its pending applications and publishes `ApplicationRejectedEvent` for each of them.
 - **Rationale:** a listing must never be ADOPTED without a new owner or public for a pet that has one, and parallel requests must not bypass the checks. The lock does this without a new migration.
 
 ## 17. Test coverage with JaCoCo
@@ -114,3 +114,15 @@
 - **Date:** 2026-12-19
 - **Decision:** `jacoco-maven-plugin` 0.8.16 (build plugin only, no runtime dependency; agreed with Yusuf in the review of PR #15). Unit and integration tests write to one `target/jacoco.exec`; `./mvnw verify` writes the HTML report to `target/site/jacoco/index.html`. Surefire and failsafe use `@{argLine}` so the JaCoCo agent and the locale flags are both passed. The build does not fail on a coverage number.
 - **Rationale:** NFR-12 asks for 70%+ coverage of the service layer, which needs a measurement. Spring Boot does not manage the JaCoCo version, so it is pinned here; 0.8.16 also supports the newer JDKs that some developer machines run. A coverage gate would make CI fail for reasons unrelated to correctness, so the number is checked in review instead.
+
+## 18. Application approval and ownership transfer
+
+- **Date:** 2026-12-19
+- **Decision:**
+  - `AdoptionService.approve(listingId, applicationId)` runs in one transaction and locks the listing row first, so two approvals (or an approval and a rejection) on the same listing run one after the other. The application must belong to the listing (otherwise 404) and be PENDING; the listing's `state().complete()` decides whether approval is allowed (ACTIVE or RESERVED, decision 7). The Approve button is shown from the same State check.
+  - The new owner is the user with the applicant's e-mail, otherwise the user with the applicant's phone. A match is used as is: its name and contact details are never changed. A VET match stops the approval ("This contact belongs to a staff account."); an inactive OWNER match stops it too ("This owner account is deactivated. Reactivate it first.") and is not reactivated automatically.
+  - Without a match a new OWNER is created with the applicant's name and contacts and `kvkk_consent_at` from the Clock. Both contacts are free in this case (neither lookup matched), so no other user's contact is copied. If a parallel request registers one of them first, the unique constraint fails and the whole approval rolls back with a clear message.
+  - The approved application and every rejected one get `decided_at` from the Clock. Closing a listing rejects its pending applications as well.
+  - `PetAdoptedEvent` is published once and `ApplicationRejectedEvent` once per rejected application, inside the transaction. The listeners use `@TransactionalEventListener(AFTER_COMMIT)`, so a rollback sends nothing (tested in `AdoptionApprovalIT`).
+  - URLs: `POST /vet/adoptions/{id}/applications/{applicationId}/approve` and `.../reject`. Both ask for confirmation through `data-confirm` (`static/js/app.js`). After approval the vet is sent to the new owner's page.
+- **Rationale:** an existing account is never changed by data a visitor typed, a staff or deactivated account cannot silently receive a pet, and notifications describe only decisions that were really saved.
