@@ -1,33 +1,59 @@
 @startuml deployment
 !pragma layout smetana
-title VetClinic – Deployment (Docker Compose)
+title VetClinic – Deployment (Docker Compose) and profiles
 
 node "User device" as device {
   artifact "Web browser" as browser
 }
 
-node "Docker host (docker compose)" as host {
-  node "app container" as app {
-    component "VetClinic\nSpring Boot (Java 21)\nprofile: docker\n:8080" as boot
+node "Docker host: docker compose up --build" as host {
+  node "app container\n(built from Dockerfile:\ntemurin 21 JDK build stage ->\ntemurin 21 JRE runtime, user app)" as app {
+    component "VetClinic app.jar\nSpring Boot 4.1.2 (Java 21)\nSPRING_PROFILES_ACTIVE=docker\n:8080" as boot
   }
   node "db container\n(postgres:16)" as dbnode {
-    database "PostgreSQL 16\nvetclinic\n:5432" as db
+    database "PostgreSQL 16\ndb / user / password: vetclinic\n:5432" as db
   }
   node "mailpit container\n(axllent/mailpit)" as mailnode {
     component "Mailpit\nSMTP :1025\nWeb UI :8025" as mailpit
   }
-  storage "volume: pgdata" as pgdata
+  storage "named volume: pgdata\n(/var/lib/postgresql/data)" as pgdata
+}
+
+node "Developer machine / CI" as devbox {
+  component "./mvnw spring-boot:run\nprofile: dev (default)\nlocalhost:5432, localhost:1025\n/dev/login enabled" as devapp
+  component "./mvnw verify\nprofile: test\nTestcontainers postgres:16\n(schema only, no seed)" as testapp
 }
 
 browser --> boot : HTTP :8080\n(session cookie, CSRF)
-browser --> mailpit : HTTP :8025\n(view OTP e-mails)
-boot --> db : JDBC :5432\n(Flyway, JPA)
-boot --> mailpit : SMTP :1025\n(Spring Mail)
+browser --> mailpit : HTTP :8025\n(read OTP e-mails)
+boot --> db : JDBC db:5432\n(Flyway, JPA validate)
+boot --> mailpit : SMTP mailpit:1025\n(Spring Mail)
 db --> pgdata : persists data
+devapp ..> db : published port 5432\n(docker compose up -d db mailpit)
+devapp ..> mailpit : published port 1025
 
-note bottom of app
-  depends_on db (healthcheck).
-  Hosts inside the network: db, mailpit.
+note right of app
+  depends_on: db (condition: service_healthy),
+  mailpit (service_started).
+  db healthcheck: pg_isready -U vetclinic -d vetclinic
+  every 5 s, 10 retries.
+  Hosts inside the compose network: db, mailpit.
+end note
+
+note bottom of boot
+  **Profile docker** (application-docker.yaml):
+  - Flyway: classpath:db/migration + classpath:db/seed
+    (V1__init, V1000/V1001 demo data)
+  - per-IP OTP limits off (all requests come from
+    the Docker gateway); per-contact limits stay on
+  - daily reminder schedule off (REMINDERS_ENABLED=false)
+  - no /dev/login (dev profile only)
+end note
+
+note bottom of devbox
+  **Profiles:** dev = migration + seed, /dev/login;
+  docker = same seed, container host names;
+  test = migration only, async sending waits.
 end note
 
 @enduml

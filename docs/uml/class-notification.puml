@@ -1,17 +1,73 @@
 @startuml class-notification
 !pragma layout smetana
-title VetClinic – Notification Layer (Strategy + Factory)
+title VetClinic – Notification Layer (Strategy + Factory, background sending, listeners)
 
 skinparam classAttributeIconSize 0
 
-package "com.vetclinic.common" {
-  class ContactNormalizer {
-    + detectType(raw : String) : ContactType
-    + normalize(raw : String) : String
+package "Callers (other packages)" {
+  class OtpService <<auth>>
+  class AdoptionService <<adoption>>
+  class VaccineReminderJob <<vaccination>>
+}
+
+package "Events (records)" {
+  class PetAdoptedEvent <<record>> {
+    listingId : Long
+    petId : Long
+    newOwnerId : Long
+    newOwnerCreated : boolean
+  }
+  class ApplicationRejectedEvent <<record>> {
+    applicationId : Long
+  }
+  class VaccineDueEvent <<record>> {
+    vaccinationId : Long
   }
 }
 
+package "com.vetclinic.notification.listener" {
+  class AdoptionNotificationListener <<Component>> {
+    + onPetAdopted(e : PetAdoptedEvent) : void
+    + onApplicationRejected(e : ApplicationRejectedEvent) : void
+  }
+  note bottom of AdoptionNotificationListener
+    @TransactionalEventListener(phase = AFTER_COMMIT)
+    @Transactional(propagation = REQUIRES_NEW)
+    A rollback sends nothing.
+  end note
+
+  class VaccineReminderListener <<Component>> {
+    - clock : Clock
+    + onVaccineDue(e : VaccineDueEvent) : void
+  }
+  note bottom of VaccineReminderListener
+    @EventListener. Claims the reminder with one
+    atomic UPDATE (reminder_sent_at); releases
+    the claim if the message cannot be sent.
+  end note
+}
+
 package "com.vetclinic.notification" {
+  class AsyncNotificationDispatcher <<Component>> {
+    - emailExecutor : TaskExecutor
+    - smsExecutor : TaskExecutor
+    + notifyUserAfterCommit(user, subject, body) : void
+    + notifyUserAfterCommit(user, subject, body, onFailure : Runnable) : void
+    + notifyContactAfterCommit(normalizedContact, subject, body) : void
+  }
+  note right of AsyncNotificationDispatcher
+    Queues the send after the surrounding transaction
+    commits (immediately if there is none) on a separate
+    e-mail or SMS thread pool (2–4 threads, queue 200).
+    A failure is logged masked and never reaches the caller.
+  end note
+
+  class MessageTemplates <<Component>> {
+    + vaccineReminder(petName, vaccineName, dueDate) : Message
+    + petAdopted(petName, newOwnerCreated) : Message
+    + applicationRejected(petName) : Message
+  }
+
   class NotificationService <<Service>> {
     - factory : NotificationSenderFactory
     - contactNormalizer : ContactNormalizer
@@ -31,18 +87,14 @@ package "com.vetclinic.notification" {
   }
   note right of NotificationSenderFactory
     **Factory:** Spring injects every NotificationSender bean;
-    the factory builds Map<Channel, NotificationSender>.
+    the factory builds an EnumMap<Channel, NotificationSender>.
+    Two senders for one channel = startup error.
     A new channel = one new class, no other change.
   end note
 
   interface NotificationSender <<Strategy>> {
     + channel() : Channel
     + send(destination : String, subject : String, body : String) : void
-  }
-
-  enum Channel {
-    EMAIL
-    SMS
   }
 
   class EmailSender <<Component>> {
@@ -67,11 +119,54 @@ package "com.vetclinic.notification" {
     would replace MockSmsSender for Channel.SMS.
   end note
 
+  class SmsOutboxService <<Service>> {
+    + latestMessages() : List<SmsOutboxView>
+  }
+
   interface SmsOutboxRepository <<Repository>>
+}
+
+package "com.vetclinic.notification.config" {
+  class NotificationExecutorConfig <<Configuration>> {
+    + asyncEmailExecutor() : TaskExecutor
+    + asyncSmsExecutor() : TaskExecutor
+  }
+}
+
+package "com.vetclinic.notification.domain" {
+  enum Channel {
+    EMAIL
+    SMS
+  }
+}
+
+package "com.vetclinic.common" {
+  class ContactNormalizer {
+    + detectType(raw : String) : ContactType
+    + normalize(raw : String) : String
+  }
 }
 
 interface JavaMailSender <<Spring>>
 
+' ---- Publishers and events ----
+AdoptionService ..> PetAdoptedEvent : publishes
+AdoptionService ..> ApplicationRejectedEvent : publishes
+VaccineReminderJob ..> VaccineDueEvent : publishes
+AdoptionNotificationListener ..> PetAdoptedEvent : listens
+AdoptionNotificationListener ..> ApplicationRejectedEvent : listens
+VaccineReminderListener ..> VaccineDueEvent : listens
+
+' ---- Background sending ----
+OtpService --> AsyncNotificationDispatcher : login code
+AdoptionNotificationListener --> AsyncNotificationDispatcher
+AdoptionNotificationListener --> MessageTemplates
+VaccineReminderListener --> AsyncNotificationDispatcher
+VaccineReminderListener --> MessageTemplates
+NotificationExecutorConfig ..> AsyncNotificationDispatcher : provides executors
+AsyncNotificationDispatcher --> NotificationService : sends via
+
+' ---- Strategy + Factory ----
 NotificationService --> ContactNormalizer : uses
 NotificationService --> NotificationSenderFactory : uses
 NotificationSenderFactory o--> "1..*" NotificationSender : senders by channel
@@ -83,5 +178,6 @@ NetgsmSmsSender .up[dashed].|> NotificationSender
 
 EmailSender --> JavaMailSender
 MockSmsSender --> SmsOutboxRepository : writes sms_outbox
+SmsOutboxService --> SmsOutboxRepository : reads (/vet/sms-outbox)
 
 @enduml

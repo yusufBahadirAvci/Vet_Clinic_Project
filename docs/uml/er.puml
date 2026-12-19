@@ -9,14 +9,16 @@ skinparam class {
   BorderColor #555555
 }
 
-' Legend: PK = primary key, FK = foreign key, UQ = unique, NN = NOT NULL
+' Legend: PK = primary key, FK = foreign key, UQ = unique, NN = NOT NULL.
+' Every FK uses the default ON DELETE NO ACTION: a row that is still referenced cannot be deleted
+' (owners are deactivated instead; only vaccination records are deleted, and nothing references them).
 
 entity "users" as users {
   * id : BIGSERIAL <<PK>>
   --
   * full_name : VARCHAR(100) <<NN>>
-  email : VARCHAR(254) <<UQ>> NULL
-  phone : VARCHAR(13) <<UQ>> NULL
+  email : VARCHAR(254) <<UQ users_email_uq>> NULL
+  phone : VARCHAR(13) <<UQ users_phone_uq>> NULL
   * role : VARCHAR(10) <<NN>>
   * active : BOOLEAN <<NN>> DEFAULT TRUE
   kvkk_consent_at : TIMESTAMPTZ NULL
@@ -26,14 +28,14 @@ entity "users" as users {
 entity "pets" as pets {
   * id : BIGSERIAL <<PK>>
   --
-  owner_id : BIGINT <<FK users>> NULL
+  owner_id : BIGINT <<FK users.id>> NULL
   * name : VARCHAR(50) <<NN>>
   * species : VARCHAR(10) <<NN>>
   breed : VARCHAR(60) NULL
   * gender : VARCHAR(10) <<NN>>
   * birth_date : DATE <<NN>>
   color : VARCHAR(40) NULL
-  microchip_no : VARCHAR(20) <<UQ>> NULL
+  microchip_no : VARCHAR(20) <<UQ pets_microchip_no_uq>> NULL
   * is_neutered : BOOLEAN <<NN>> DEFAULT FALSE
   photo_url : VARCHAR(500) NULL
   * created_at : TIMESTAMPTZ <<NN>> DEFAULT now()
@@ -42,7 +44,7 @@ entity "pets" as pets {
 entity "vaccines" as vaccines {
   * id : BIGSERIAL <<PK>>
   --
-  * name : VARCHAR(80) <<NN>> <<UQ>>
+  * name : VARCHAR(80) <<NN>> <<UQ vaccines_name_uq>>
   target_species : VARCHAR(10) NULL
   repeat_interval_days : INT NULL
   description : VARCHAR(500) NULL
@@ -51,11 +53,11 @@ entity "vaccines" as vaccines {
 entity "vaccinations" as vaccinations {
   * id : BIGSERIAL <<PK>>
   --
-  * pet_id : BIGINT <<FK pets>> <<NN>>
-  * vaccine_id : BIGINT <<FK vaccines>> <<NN>>
+  * pet_id : BIGINT <<FK pets.id>> <<NN>>
+  * vaccine_id : BIGINT <<FK vaccines.id>> <<NN>>
   * administered_at : DATE <<NN>>
   next_due_date : DATE NULL
-  * vet_id : BIGINT <<FK users>> <<NN>>
+  * vet_id : BIGINT <<FK users.id>> <<NN>>
   lot_number : VARCHAR(40) NULL
   notes : VARCHAR(500) NULL
   reminder_sent_at : TIMESTAMPTZ NULL
@@ -65,11 +67,11 @@ entity "vaccinations" as vaccinations {
 entity "adoption_listings" as listings {
   * id : BIGSERIAL <<PK>>
   --
-  * pet_id : BIGINT <<FK pets>> <<UQ>> <<NN>>
+  * pet_id : BIGINT <<FK pets.id>> <<UQ adoption_listings_pet_id_uq>> <<NN>>
   * title : VARCHAR(100) <<NN>>
   * description : TEXT <<NN>>
   * status : VARCHAR(10) <<NN>>
-  * created_by : BIGINT <<FK users>> <<NN>>
+  * created_by : BIGINT <<FK users.id>> <<NN>>
   * created_at : TIMESTAMPTZ <<NN>> DEFAULT now()
   * updated_at : TIMESTAMPTZ <<NN>> DEFAULT now()
 }
@@ -77,7 +79,7 @@ entity "adoption_listings" as listings {
 entity "adoption_applications" as applications {
   * id : BIGSERIAL <<PK>>
   --
-  * listing_id : BIGINT <<FK adoption_listings>> <<NN>>
+  * listing_id : BIGINT <<FK adoption_listings.id>> <<NN>>
   * applicant_name : VARCHAR(100) <<NN>>
   applicant_email : VARCHAR(254) NULL
   applicant_phone : VARCHAR(13) NULL
@@ -91,7 +93,7 @@ entity "adoption_applications" as applications {
 entity "otp_codes" as otp {
   * id : BIGSERIAL <<PK>>
   --
-  * user_id : BIGINT <<FK users>> <<NN>>
+  * user_id : BIGINT <<FK users.id>> <<NN>>
   * channel : VARCHAR(5) <<NN>>
   * destination : VARCHAR(254) <<NN>>
   * code_hash : VARCHAR(100) <<NN>>
@@ -114,54 +116,63 @@ users |o--o{ pets : "owns (owner_id NULL = no owner)"
 pets ||--o{ vaccinations : "pet_id"
 vaccines ||--o{ vaccinations : "vaccine_id"
 users ||--o{ vaccinations : "vet_id (administered by)"
-pets ||--o| listings : "pet_id (UNIQUE)"
+pets ||--o| listings : "pet_id (UNIQUE: max. one listing)"
 users ||--o{ listings : "created_by"
 listings ||--o{ applications : "listing_id"
 users ||--o{ otp : "user_id"
 
-' ---- CHECK constraints ----
+' ---- CHECK constraints (names as in V1__init.sql) ----
 note right of users
-  **CHECK** (role IN ('VET','OWNER'))
-  **CHECK** (email IS NOT NULL OR phone IS NOT NULL)
+  **users_role_chk** CHECK (role IN ('VET','OWNER'))
+  **users_contact_chk** CHECK (email IS NOT NULL OR phone IS NOT NULL)
   email: lower case; phone: +905321234567
   (normalized by ContactNormalizer)
 end note
 
 note right of applications
-  **CHECK** (applicant_email IS NOT NULL
-         OR applicant_phone IS NOT NULL)
-  **CHECK** (status IN ('PENDING','APPROVED','REJECTED'))
+  **adoption_applications_contact_chk**
+    CHECK (applicant_email IS NOT NULL
+        OR applicant_phone IS NOT NULL)
+  **adoption_applications_status_chk**
+    CHECK (status IN ('PENDING','APPROVED','REJECTED'))
+  decided_at: set by the service (Clock)
 end note
 
 ' ---- Enum columns: stored as VARCHAR (@Enumerated(STRING)) and guarded by CHECK ----
 note bottom of pets
-  **CHECK** (species IN ('CAT','DOG','BIRD','RABBIT','OTHER'))
-  **CHECK** (gender IN ('MALE','FEMALE','UNKNOWN'))
+  **pets_species_chk** CHECK (species IN ('CAT','DOG','BIRD','RABBIT','OTHER'))
+  **pets_gender_chk** CHECK (gender IN ('MALE','FEMALE','UNKNOWN'))
 end note
 
 note bottom of vaccines
-  **CHECK** (target_species IS NULL OR target_species IN ('CAT','DOG','BIRD','RABBIT','OTHER'))
+  **vaccines_target_species_chk**
+    CHECK (target_species IS NULL OR
+           target_species IN ('CAT','DOG','BIRD','RABBIT','OTHER'))
   target_species NULL = all species
   repeat_interval_days NULL = single dose
 end note
 
 note bottom of vaccinations
-  **INDEX** (next_due_date)
+  **INDEX** vaccinations_next_due_date_idx (next_due_date)
+  reminder_sent_at: set by the reminder listener (Clock)
 end note
 
 note right of listings
-  **CHECK** (status IN ('DRAFT','ACTIVE','RESERVED','ADOPTED','CLOSED'))
+  **adoption_listings_status_chk**
+    CHECK (status IN ('DRAFT','ACTIVE','RESERVED','ADOPTED','CLOSED'))
   updated_at: DEFAULT now() on insert;
   set by the service via Clock on every update
 end note
 
 note bottom of otp
-  **CHECK** (channel IN ('EMAIL','SMS'))
-  **INDEX** (destination, created_at)
+  **otp_codes_channel_chk** CHECK (channel IN ('EMAIL','SMS'))
+  **INDEX** otp_codes_destination_created_at_idx (destination, created_at)
+  code_hash: BCrypt; expires_at / used_at set via Clock
 end note
 
 note bottom of sms
-  No foreign keys (mock SMS outbox)
+  No foreign keys (mock SMS outbox,
+  written by MockSmsSender)
 end note
 
 @enduml

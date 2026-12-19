@@ -4,33 +4,48 @@ title VetClinic – Adoption Listing States
 
 hide empty description
 
-[*] --> DRAFT : vet creates listing
+[*] --> DRAFT : vet creates listing\n(pet without owner and listing)
 
-DRAFT --> ACTIVE : publish()
+DRAFT --> ACTIVE : publish()\n(pet still has no owner)
 ACTIVE --> RESERVED : reserve()\n(interview, optional)
 RESERVED --> ACTIVE : release()\n(interview negative)
-ACTIVE --> ADOPTED : complete()\n(application approved)
-RESERVED --> ADOPTED : complete()\n(application approved)
+ACTIVE --> ADOPTED : complete()\nonly via approve()
+RESERVED --> ADOPTED : complete()\nonly via approve()
 ACTIVE --> CLOSED : close()
 RESERVED --> CLOSED : close()
 CLOSED --> DRAFT : reopen()
 
 ADOPTED --> [*]
 
+DRAFT : not public, editable
+ACTIVE : public, editable
 ACTIVE : acceptsApplications() = true
-DRAFT : not public
 RESERVED : public, "interview in progress" badge
+RESERVED : editable, no new applications
 ADOPTED : public, "found a home" page
-CLOSED : not public
+ADOPTED : final, not editable
+CLOSED : not public, not editable
+
+note right of ADOPTED
+  approve() in one transaction:
+  pet gets its owner, application APPROVED,
+  other pending applications REJECTED,
+  PetAdoptedEvent + ApplicationRejectedEvent
+end note
+
+note right of CLOSED
+  close() rejects every pending application
+  and publishes ApplicationRejectedEvent each
+end note
 
 note as invalid
-  **Invalid transitions** (throw IllegalStateTransitionException):
+  **Invalid transitions** (throw IllegalStateTransitionException,
+  shown to the vet as a flash message; no button is rendered):
   - ADOPTED -> any state (final)
   - DRAFT -> RESERVED, ADOPTED, CLOSED
-  - ACTIVE -> DRAFT (no reopen; close first)
+  - ACTIVE -> DRAFT, ACTIVE (no reopen, no second publish)
   - RESERVED -> DRAFT, RESERVED (no second reserve)
   - CLOSED -> ACTIVE, RESERVED, ADOPTED (must reopen to DRAFT first)
-  - publish() on anything but DRAFT; reopen() on anything but CLOSED
   Only ACTIVE accepts new applications.
 end note
 
