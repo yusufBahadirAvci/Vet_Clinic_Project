@@ -17,6 +17,11 @@ address a {
     font-size: 4rem;
 }
 
+/* Keeps the line breaks of stored messages (SMS outbox), so a code on its own line stays on its own line. */
+.text-pre-line {
+    white-space: pre-line;
+}
+
 @media print {
     .navbar,
     .app-footer,
