@@ -17,7 +17,8 @@ creates one when an adoption is approved. This keeps the link "this person owns 
    unused codes as used, generates a 6-digit code with `SecureRandom`, stores only its **BCrypt hash** with an expiry
    of 5 minutes, and queues the message (e-mail if an e-mail was typed, SMS if a phone number was typed).
 3. **Verify.** On `POST /login/verify` `OtpService.verifyCode` compares the code with the hash of the latest code for
-   that contact. On success `SessionLoginService.loginAs` puts the user in the HTTP session and the controller
+   that contact. The code in the message stands on its own line without punctuation, and `VerifyForm` keeps only the
+   digits of what was typed, so a pasted `353 621` or `353621.` still works. On success `SessionLoginService.loginAs` puts the user in the HTTP session and the controller
    redirects a veterinarian to `/vet` and an owner to `/my/pets`.
 4. **Resend / logout.** `POST /login/resend` asks for a new code (subject to the limits in chapter 3);
    `POST /logout` ends the session.
@@ -45,10 +46,13 @@ creates one when an adoption is approved. This keeps the link "this person owns 
 | `auth.SessionRevalidationFilter` | Re-reads the user on every request (chapter 3). |
 | `auth.CurrentUserService` | `requireUserId()`, `requireUser()`, `currentUserId()` for the rest of the application. |
 | `auth.SecurityConfig` | URL access map, CSRF on, form login and HTTP basic off. |
+| `VetclinicApplication` | Excludes `UserDetailsServiceAutoConfiguration`: there is no username/password login, so Spring Boot's default in-memory user (and its generated password in the log) is not created. |
 
 ## 1.5 Tests
 
 - `OtpServiceTest` (fixed clock): correct code, expired code (5 min + 1 s), reuse, five wrong codes, new code cancels the old one, unknown contact sends nothing, no plain code in the database.
 - `OtpAttemptIT` (real PostgreSQL through Testcontainers): after five wrong attempts `attempt_count = 5` and the right code is refused. A mock cannot catch the rollback problem; only this test can.
 - `LoginFlowIT`: request a code, replace its hash with a known one, verify, then open `/my/pets`.
+- `VerifyFormTest`: spaces and punctuation around a pasted code are removed; very long input is not cleaned.
+- `NoDefaultUserIT`: the application context has no `UserDetailsService`.
 - `LoginControllerTest`, `SecurityConfigTest`, `SessionLoginServiceTest`, `CurrentUserServiceTest`.
