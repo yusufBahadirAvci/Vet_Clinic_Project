@@ -6,6 +6,10 @@ import com.vetclinic.adoption.domain.AdoptionRuleException;
 import com.vetclinic.adoption.domain.ApplicationStatus;
 import com.vetclinic.adoption.domain.ListingAction;
 import com.vetclinic.adoption.domain.ListingStatus;
+import com.vetclinic.adoption.domain.state.IllegalStateTransitionException;
+import com.vetclinic.adoption.domain.state.ListingState;
+import com.vetclinic.adoption.event.ApplicationRejectedEvent;
+import com.vetclinic.adoption.event.PetAdoptedEvent;
 import com.vetclinic.adoption.repository.AdoptionApplicationRepository;
 import com.vetclinic.adoption.repository.AdoptionApplicationRepository.ListingCount;
 import com.vetclinic.adoption.repository.AdoptionListingRepository;
@@ -23,6 +27,10 @@ import com.vetclinic.common.exception.NotFoundException;
 import com.vetclinic.common.web.EnumLabels;
 import com.vetclinic.pet.domain.Pet;
 import com.vetclinic.pet.repository.PetRepository;
+import com.vetclinic.user.domain.Role;
+import com.vetclinic.user.domain.User;
+import com.vetclinic.user.repository.UserRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -39,7 +47,11 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
-/** Adoption listings in the vet panel and visitors' applications (docs/decisions.md, decision 16). */
+/**
+ * Adoption listings in the vet panel, visitors' applications and the vet's decisions on them
+ * (docs/decisions.md, decisions 16 and 17). Decisions publish {@link PetAdoptedEvent} and
+ * {@link ApplicationRejectedEvent} inside the transaction; the listeners run only after it commits.
+ */
 @Service
 public class AdoptionService {
 
@@ -49,6 +61,11 @@ public class AdoptionService {
     static final String NOT_ACCEPTING = "This listing is not accepting applications at the moment.";
     static final String CONTACT_REQUIRED = "Please enter an e-mail address or a phone number.";
     static final String ALREADY_APPLIED = "There is already a pending application for this listing with this contact.";
+    static final String ALREADY_DECIDED = "This application has already been decided.";
+    static final String STAFF_CONTACT = "This contact belongs to a staff account.";
+    static final String OWNER_INACTIVE = "This owner account is deactivated. Reactivate it first.";
+    static final String CONTACT_CONFLICT =
+            "The applicant's contact details were registered by another record in the meantime. Please try again.";
 
     private static final Set<ListingStatus> NOT_EDITABLE_STATUSES =
             Set.of(ListingStatus.ADOPTED, ListingStatus.CLOSED);
@@ -56,18 +73,23 @@ public class AdoptionService {
     private final AdoptionListingRepository listingRepository;
     private final AdoptionApplicationRepository applicationRepository;
     private final PetRepository petRepository;
+    private final UserRepository userRepository;
     private final CurrentUserService currentUserService;
     private final ContactNormalizer contactNormalizer;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     public AdoptionService(AdoptionListingRepository listingRepository,
                            AdoptionApplicationRepository applicationRepository, PetRepository petRepository,
-                           CurrentUserService currentUserService, ContactNormalizer contactNormalizer, Clock clock) {
+                           UserRepository userRepository, CurrentUserService currentUserService,
+                           ContactNormalizer contactNormalizer, ApplicationEventPublisher events, Clock clock) {
         this.listingRepository = listingRepository;
         this.applicationRepository = applicationRepository;
         this.petRepository = petRepository;
+        this.userRepository = userRepository;
         this.currentUserService = currentUserService;
         this.contactNormalizer = contactNormalizer;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -99,7 +121,7 @@ public class AdoptionService {
                 pet.getPhotoUrl(), listing.getCreatedBy().getFullName(), localTime(listing.getCreatedAt()),
                 localTime(listing.getUpdatedAt()), isEditable(listing),
                 PublicAdoptionService.VISIBLE.contains(listing.getStatus()),
-                ListingAction.allowedIn(listing.state()), applications);
+                ListingAction.allowedIn(listing.state()), canComplete(listing.state()), applications);
     }
 
     /** Name of the pet, if it may be listed; otherwise throws. */
@@ -140,7 +162,10 @@ public class AdoptionService {
         listing.setUpdatedAt(OffsetDateTime.now(clock));
     }
 
-    /** Changes the status through the State object; returns the new status. */
+    /**
+     * Changes the status through the State object; returns the new status.
+     * Closing a listing also rejects its pending applications (decision 16 follow-up).
+     */
     @Transactional
     public ListingStatus transition(Long id, ListingAction action) {
         AdoptionListing listing = lockListing(id);
@@ -148,9 +173,51 @@ public class AdoptionService {
         if (action == ListingAction.PUBLISH && listing.getPet().getOwner() != null) {
             throw new AdoptionRuleException(PET_HAS_OWNER);
         }
+        OffsetDateTime now = OffsetDateTime.now(clock);
         listing.setStatus(next);
-        listing.setUpdatedAt(OffsetDateTime.now(clock));
+        listing.setUpdatedAt(now);
+        if (action == ListingAction.CLOSE) {
+            rejectPending(id, null, now);
+        }
         return next;
+    }
+
+    /**
+     * Approves an application in one transaction: finds or creates the OWNER, transfers the pet, marks the listing
+     * ADOPTED, approves the application and rejects every other pending application of the listing.
+     * Any rule violation throws, so nothing is changed and no event reaches the listeners.
+     */
+    @Transactional
+    public ApprovalResult approve(Long listingId, Long applicationId) {
+        AdoptionListing listing = lockListing(listingId);
+        AdoptionApplication application = requirePending(findApplication(listingId, applicationId));
+        ListingStatus next = listing.state().complete();   // only ACTIVE and RESERVED may complete (decision 7)
+        Pet pet = listing.getPet();
+        if (pet.getOwner() != null) {
+            throw new AdoptionRuleException(PET_HAS_OWNER);
+        }
+
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        User existing = findUserByContact(application);
+        boolean created = existing == null;
+        User owner = created ? createOwner(application, now) : requireActiveOwner(existing);
+
+        pet.setOwner(owner);
+        listing.setStatus(next);
+        listing.setUpdatedAt(now);
+        decide(application, ApplicationStatus.APPROVED, now);
+        events.publishEvent(new PetAdoptedEvent(listing.getId(), pet.getId(), owner.getId(), created));
+        rejectPending(listingId, applicationId, now);
+        return new ApprovalResult(pet.getName(), owner.getId(), owner.getFullName(), created);
+    }
+
+    /** Rejects one pending application; the applicant is told after commit. */
+    @Transactional
+    public void reject(Long listingId, Long applicationId) {
+        lockListing(listingId);   // serializes with approve() on the same listing
+        AdoptionApplication application = requirePending(findApplication(listingId, applicationId));
+        decide(application, ApplicationStatus.REJECTED, OffsetDateTime.now(clock));
+        events.publishEvent(new ApplicationRejectedEvent(application.getId()));
     }
 
     /**
@@ -211,6 +278,87 @@ public class AdoptionService {
             throw new AdoptionRuleException(PET_ALREADY_LISTED);
         }
         return pet;
+    }
+
+    private AdoptionApplication findApplication(Long listingId, Long applicationId) {
+        return applicationRepository.findByIdAndListingId(applicationId, listingId)
+                .orElseThrow(() -> new NotFoundException("Application not found: " + applicationId));
+    }
+
+    private static AdoptionApplication requirePending(AdoptionApplication application) {
+        if (application.getStatus() != ApplicationStatus.PENDING) {
+            throw new AdoptionRuleException(ALREADY_DECIDED);
+        }
+        return application;
+    }
+
+    private static void decide(AdoptionApplication application, ApplicationStatus status, OffsetDateTime now) {
+        application.setStatus(status);
+        application.setDecidedAt(now);
+    }
+
+    /** Rejects the listing's pending applications except {@code keepId} (may be null) and publishes an event each. */
+    private void rejectPending(Long listingId, Long keepId, OffsetDateTime now) {
+        for (AdoptionApplication other
+                : applicationRepository.findAllByListingIdAndStatus(listingId, ApplicationStatus.PENDING)) {
+            if (other.getId().equals(keepId)) {
+                continue;
+            }
+            decide(other, ApplicationStatus.REJECTED, now);
+            events.publishEvent(new ApplicationRejectedEvent(other.getId()));
+        }
+    }
+
+    /** The user with the applicant's e-mail, else the one with the applicant's phone, else null. */
+    private User findUserByContact(AdoptionApplication application) {
+        String email = application.getApplicantEmail();
+        String phone = application.getApplicantPhone();
+        User byEmail = email == null ? null : userRepository.findByEmail(email).orElse(null);
+        if (byEmail != null) {
+            return byEmail;
+        }
+        return phone == null ? null : userRepository.findByPhone(phone).orElse(null);
+    }
+
+    /** An existing user is used as is: their contact details are never changed (TASKS.md Y6 conflict rule). */
+    private static User requireActiveOwner(User user) {
+        if (user.getRole() != Role.OWNER) {
+            throw new AdoptionRuleException(STAFF_CONTACT);
+        }
+        if (!user.isActive()) {
+            throw new AdoptionRuleException(OWNER_INACTIVE);
+        }
+        return user;
+    }
+
+    /**
+     * A new OWNER from the application. Only called when neither contact matched a user, so both are free; a
+     * contact that belongs to another user is never copied. If a parallel request registers one of them first, the
+     * unique constraint fails and the whole approval rolls back.
+     */
+    private User createOwner(AdoptionApplication application, OffsetDateTime now) {
+        User owner = new User();
+        owner.setRole(Role.OWNER);
+        owner.setActive(true);
+        owner.setFullName(application.getApplicantName());
+        owner.setEmail(application.getApplicantEmail());
+        owner.setPhone(application.getApplicantPhone());
+        owner.setKvkkConsentAt(now);
+        try {
+            return userRepository.saveAndFlush(owner);
+        } catch (DataIntegrityViolationException e) {
+            throw new AdoptionRuleException(CONTACT_CONFLICT);
+        }
+    }
+
+    /** Asks the State object, like {@link ListingAction#allowedIn}: may an application be approved now? */
+    private static boolean canComplete(ListingState state) {
+        try {
+            state.complete();
+            return true;
+        } catch (IllegalStateTransitionException e) {
+            return false;
+        }
     }
 
     private AdoptionListing findListing(Long id) {

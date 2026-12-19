@@ -7,8 +7,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface AdoptionApplicationRepository extends JpaRepository<AdoptionApplication, Long> {
+
+    Optional<AdoptionApplication> findByIdAndListingId(Long id, Long listingId);
 
     List<AdoptionApplication> findAllByListingIdOrderByCreatedAt(Long listingId);
 
