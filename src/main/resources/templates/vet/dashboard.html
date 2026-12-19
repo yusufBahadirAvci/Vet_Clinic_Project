@@ -20,34 +20,46 @@
 
     <div class="row g-3 mb-4">
         <div class="col-6 col-lg-3">
-            <a class="card h-100 text-decoration-none" th:href="@{/vet/owners}">
+            <a class="card h-100 text-decoration-none stat-card" th:href="@{/vet/owners}">
                 <div class="card-body">
+                    <div class="stat-icon" aria-hidden="true">🧑</div>
+                    <div>
                     <div class="text-muted small">Owners</div>
                     <div class="display-6 fw-bold text-success" th:text="${stats.ownerCount}" id="owner-count">0</div>
+                    </div>
                 </div>
             </a>
         </div>
         <div class="col-6 col-lg-3">
-            <a class="card h-100 text-decoration-none" th:href="@{/vet/pets}">
+            <a class="card h-100 text-decoration-none stat-card" th:href="@{/vet/pets}">
                 <div class="card-body">
+                    <div class="stat-icon stat-icon-coral" aria-hidden="true">🐾</div>
+                    <div>
                     <div class="text-muted small">Pets</div>
                     <div class="display-6 fw-bold text-success" th:text="${stats.petCount}" id="pet-count">0</div>
+                    </div>
                 </div>
             </a>
         </div>
         <div class="col-6 col-lg-3">
-            <a class="card h-100 text-decoration-none" th:href="@{/vet/vaccinations/upcoming}">
+            <a class="card h-100 text-decoration-none stat-card" th:href="@{/vet/vaccinations/upcoming}">
                 <div class="card-body">
+                    <div class="stat-icon stat-icon-sun" aria-hidden="true">💉</div>
+                    <div>
                     <div class="text-muted small">Pets with a vaccination due in 7 days</div>
                     <div class="display-6 fw-bold text-warning" th:text="${stats.petsDueSoonCount}" id="due-soon-count">0</div>
+                    </div>
                 </div>
             </a>
         </div>
         <div class="col-6 col-lg-3">
-            <div class="card h-100">
+            <div class="card h-100 stat-card">
                 <div class="card-body">
+                    <div class="stat-icon stat-icon-violet" aria-hidden="true">🏠</div>
+                    <div>
                     <div class="text-muted small">Pending adoption applications</div>
                     <div class="display-6 fw-bold text-primary" th:text="${stats.pendingApplicationCount}" id="pending-count">0</div>
+                    </div>
                 </div>
             </div>
         </div>
