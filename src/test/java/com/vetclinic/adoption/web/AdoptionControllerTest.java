@@ -6,6 +6,7 @@ import com.vetclinic.adoption.domain.ApplicationStatus;
 import com.vetclinic.adoption.domain.ListingAction;
 import com.vetclinic.adoption.domain.ListingStatus;
 import com.vetclinic.adoption.service.AdoptionService;
+import com.vetclinic.adoption.service.ApprovalResult;
 import com.vetclinic.auth.SecurityConfig;
 import com.vetclinic.common.exception.NotFoundException;
 import com.vetclinic.common.web.EnumLabels;
@@ -30,6 +31,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -211,6 +213,99 @@ class AdoptionControllerTest {
                 .andExpect(content().string(not(containsString("<b>x</b>"))));
     }
 
+    // --- application decisions (Y6) ---
+
+    @ParameterizedTest
+    @EnumSource(ListingStatus.class)
+    void decisionButtonsAppearOnlyForPendingApplications(ListingStatus status) throws Exception {
+        boolean approvable = status == ListingStatus.ACTIVE || status == ListingStatus.RESERVED;
+        when(adoptionService.getDetails(7L)).thenReturn(details(status, true));
+
+        String html = mockMvc.perform(get("/vet/adoptions/7")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html.contains("action=\"/vet/adoptions/7/applications/3/approve\"")).isEqualTo(approvable);
+        assertThat(html).contains("action=\"/vet/adoptions/7/applications/3/reject\"");
+        assertThat(html).doesNotContain("/applications/4/");        // already rejected → no buttons
+        if (approvable) {
+            assertThat(html).contains("data-confirm=\"Approve the application of Kerem? Buddy will be transferred");
+        }
+        assertThat(html).doesNotContain("onsubmit", "onclick");
+    }
+
+    @Test
+    void approveRedirectsToTheNewOwnerWithAMessage() throws Exception {
+        when(adoptionService.approve(7L, 3L)).thenReturn(new ApprovalResult("Buddy", 51L, "Ayşe Yılmaz", true));
+
+        mockMvc.perform(post("/vet/adoptions/7/applications/3/approve").with(csrf()))
+                .andExpect(redirectedUrl("/vet/owners/51"))
+                .andExpect(flash().attribute("successMessage", "Buddy was transferred to Ayşe Yılmaz."));
+    }
+
+    @Test
+    void approveRuleViolationShowsTheErrorOnTheListing() throws Exception {
+        when(adoptionService.approve(7L, 3L))
+                .thenThrow(new AdoptionRuleException("This contact belongs to a staff account."));
+
+        mockMvc.perform(post("/vet/adoptions/7/applications/3/approve").with(csrf()))
+                .andExpect(redirectedUrl("/vet/adoptions/7"))
+                .andExpect(flash().attribute("errorMessage", "This contact belongs to a staff account."));
+    }
+
+    @Test
+    void rejectRedirectsBackToTheApplications() throws Exception {
+        mockMvc.perform(post("/vet/adoptions/7/applications/3/reject").with(csrf()))
+                .andExpect(redirectedUrl("/vet/adoptions/7#applications"))
+                .andExpect(flash().attribute("successMessage", "Application rejected. The applicant will be notified."));
+        verify(adoptionService).reject(7L, 3L);
+
+        doThrow(new AdoptionRuleException("Already decided.")).when(adoptionService).reject(7L, 4L);
+        mockMvc.perform(post("/vet/adoptions/7/applications/4/reject").with(csrf()))
+                .andExpect(flash().attribute("errorMessage", "Already decided."));
+    }
+
+    @Test
+    @WithMockUser(roles = "OWNER")
+    void ownerCannotDecideApplications() throws Exception {
+        mockMvc.perform(post("/vet/adoptions/7/applications/3/approve").with(csrf()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/vet/adoptions/7/applications/3/reject").with(csrf()))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(adoptionService);
+    }
+
+    @Test
+    @WithAnonymousUser
+    void anonymousCannotDecideApplications() throws Exception {
+        mockMvc.perform(post("/vet/adoptions/7/applications/3/approve").with(csrf()))
+                .andExpect(redirectedUrl("/login"));
+        verifyNoInteractions(adoptionService);
+    }
+
+    @Test
+    void decisionsNeedTheCsrfToken() throws Exception {
+        mockMvc.perform(post("/vet/adoptions/7/applications/3/approve")).andExpect(status().isForbidden());
+        mockMvc.perform(post("/vet/adoptions/7/applications/3/reject")).andExpect(status().isForbidden());
+        verifyNoInteractions(adoptionService);
+    }
+
+    @Test
+    void unknownOrInvalidApplicationIsNotFound() throws Exception {
+        when(adoptionService.approve(7L, 99L)).thenThrow(new NotFoundException("Application not found: 99"));
+        doThrow(new NotFoundException("Application not found: 99")).when(adoptionService).reject(7L, 99L);
+
+        mockMvc.perform(post("/vet/adoptions/7/applications/99/approve").with(csrf()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/vet/adoptions/7/applications/99/reject").with(csrf()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/vet/adoptions/7/applications/abc/approve").with(csrf()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/vet/adoptions/x/applications/3/reject").with(csrf()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/vet/adoptions/7/applications/3/approve"))
+                .andExpect(status().is4xxClientError());
+    }
+
     private static List<ListingAction> allowedIn(ListingStatus status) {
         AdoptionListing listing = new AdoptionListing();
         listing.setStatus(status);
@@ -221,7 +316,10 @@ class AdoptionControllerTest {
         LocalDateTime time = LocalDateTime.of(2026, 11, 30, 12, 0);
         return new ListingDetails(7L, "Title", "Text", status, EnumLabels.of(status), 1L, "Buddy", "Dog", null,
                 "Dr. Vet", time, time, editable, true, allowedIn(status),
+                status == ListingStatus.ACTIVE || status == ListingStatus.RESERVED,
                 List.of(new ApplicationItem(3L, "Kerem", "kerem@example.com", null, "Hi",
-                        ApplicationStatus.PENDING, "Pending", time)));
+                                ApplicationStatus.PENDING, "Pending", time),
+                        new ApplicationItem(4L, "Mehmet", null, "+905321234567", null,
+                                ApplicationStatus.REJECTED, "Rejected", time)));
     }
 }

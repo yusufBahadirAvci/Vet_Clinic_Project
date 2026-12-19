@@ -77,6 +77,7 @@
                     <th scope="col">Message</th>
                     <th scope="col">Date</th>
                     <th scope="col">Status</th>
+                    <th scope="col"><span class="visually-hidden">Actions</span></th>
                 </tr>
                 </thead>
                 <tbody>
@@ -92,6 +93,21 @@
                         <span th:case="'PENDING'" class="badge text-bg-warning" th:text="${a.statusLabel}">Pending</span>
                         <span th:case="'APPROVED'" class="badge text-bg-success" th:text="${a.statusLabel}">Approved</span>
                         <span th:case="*" class="badge text-bg-secondary" th:text="${a.statusLabel}">Rejected</span>
+                    </td>
+                    <td class="text-nowrap">
+                        <!-- Decisions only for pending applications; approve only while the State allows complete() -->
+                        <div th:if="${a.status.name() == 'PENDING'}" class="d-flex flex-wrap gap-2">
+                            <form th:if="${listing.approvable}" method="post"
+                                  th:action="@{/vet/adoptions/{id}/applications/{appId}/approve(id=${listing.id},appId=${a.id})}"
+                                  th:data-confirm="|Approve the application of ${a.name}? ${listing.petName} will be transferred to them and the other pending applications will be rejected.|">
+                                <button type="submit" class="btn btn-sm btn-success">Approve</button>
+                            </form>
+                            <form method="post"
+                                  th:action="@{/vet/adoptions/{id}/applications/{appId}/reject(id=${listing.id},appId=${a.id})}"
+                                  th:data-confirm="|Reject the application of ${a.name}? The applicant will be notified.|">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Reject</button>
+                            </form>
+                        </div>
                     </td>
                 </tr>
                 </tbody>
