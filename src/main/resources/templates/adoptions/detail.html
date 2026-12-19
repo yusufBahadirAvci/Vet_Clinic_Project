@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${listing.title})}"></head>
+<body class="d-flex flex-column min-vh-100">
+<nav th:replace="~{fragments/layout :: navbar}"></nav>
+
+<main class="container py-4 flex-grow-1">
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a th:href="@{/adoptions}">Adoption</a></li>
+            <li class="breadcrumb-item active" aria-current="page" th:text="${listing.petName}">Pet</li>
+        </ol>
+    </nav>
+
+    <div th:if="${listing.status.name() == 'ADOPTED'}" class="alert alert-success">
+        <strong>This friend has found a home 🎉</strong>
+    </div>
+    <div th:if="${listing.status.name() == 'RESERVED'}" class="alert alert-warning">
+        <strong>Interview in progress.</strong> New applications are not accepted at the moment.
+    </div>
+
+    <div class="row g-4">
+        <div class="col-12 col-lg-5">
+            <div th:replace="~{fragments/listing-card :: photo(${listing.photoUrl}, ${listing.petName}, ${listing.species})}"></div>
+        </div>
+        <div class="col-12 col-lg-7">
+            <h1 class="h3" th:text="${listing.title}">Title</h1>
+            <dl class="row">
+                <dt class="col-sm-4">Name</dt>
+                <dd class="col-sm-8" th:text="${listing.petName}">Buddy</dd>
+                <dt class="col-sm-4">Species</dt>
+                <dd class="col-sm-8" th:text="${listing.species}">Dog</dd>
+                <dt class="col-sm-4">Breed</dt>
+                <dd class="col-sm-8" th:text="${listing.breed} ?: '–'">Mixed breed</dd>
+                <dt class="col-sm-4">Age</dt>
+                <dd class="col-sm-8" th:text="${listing.age}">2 years</dd>
+                <dt class="col-sm-4">Gender</dt>
+                <dd class="col-sm-8" th:text="${listing.gender}">Male</dd>
+                <dt class="col-sm-4">Neutered</dt>
+                <dd class="col-sm-8" th:text="${listing.neutered} ? 'Yes' : 'No'">Yes</dd>
+            </dl>
+            <p class="text-break" th:text="${listing.description}">Description</p>
+        </div>
+    </div>
+
+    <section th:if="${listing.acceptsApplications}" class="card mt-4" id="apply">
+        <div class="card-body">
+            <h2 class="h5 card-title" th:text="|Apply to adopt ${listing.petName}|">Apply</h2>
+            <form th:object="${applicationForm}" method="post" novalidate
+                  th:action="@{/adoptions/{id}/apply(id=${listing.id})}">
+                <div class="row g-3">
+                    <div class="col-12">
+                        <label for="fullName" class="form-label">Full name</label>
+                        <input type="text" class="form-control" th:field="*{fullName}" th:errorclass="is-invalid"
+                               maxlength="100" autocomplete="name" required>
+                        <div class="invalid-feedback" th:errors="*{fullName}"></div>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label for="email" class="form-label">E-mail</label>
+                        <input type="email" class="form-control" th:field="*{email}" th:errorclass="is-invalid"
+                               maxlength="254" autocomplete="email">
+                        <div class="invalid-feedback" th:errors="*{email}"></div>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label for="phone" class="form-label">Phone</label>
+                        <input type="tel" class="form-control" th:field="*{phone}" th:errorclass="is-invalid"
+                               maxlength="30" autocomplete="tel" placeholder="0532 123 45 67">
+                        <div class="invalid-feedback" th:errors="*{phone}"></div>
+                    </div>
+                    <p class="form-text mt-1 mb-0">Please enter at least one: e-mail or phone.</p>
+                    <div class="col-12">
+                        <label for="message" class="form-label">Message <span class="text-muted">(optional)</span></label>
+                        <textarea class="form-control" rows="4" th:field="*{message}" th:errorclass="is-invalid"
+                                  maxlength="2000"></textarea>
+                        <div class="invalid-feedback" th:errors="*{message}"></div>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input type="checkbox" class="form-check-input" th:field="*{kvkkConsent}"
+                                   th:errorclass="is-invalid" required>
+                            <label class="form-check-label" for="kvkkConsent1">
+                                I have read the <a th:href="@{/privacy}" target="_blank" rel="noopener">privacy notice</a>
+                                and agree to the processing of my data.
+                            </label>
+                        </div>
+                        <div class="text-danger small" th:if="${#fields.hasErrors('kvkkConsent')}" th:errors="*{kvkkConsent}"></div>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-success mt-3">Send application</button>
+            </form>
+        </div>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

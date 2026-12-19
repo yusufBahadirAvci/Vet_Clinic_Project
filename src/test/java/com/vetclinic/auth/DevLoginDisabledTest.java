@@ -1,5 +1,6 @@
 package com.vetclinic.auth;
 
+import com.vetclinic.adoption.service.PublicAdoptionService;
 import com.vetclinic.common.web.HomeController;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +28,8 @@ class DevLoginDisabledTest {
     private MockMvc mockMvc;
     @MockitoBean
     private UserRepository userRepository;
+    @MockitoBean
+    private PublicAdoptionService publicAdoptionService;
 
     @Test
     void devLoginIsProtectedOutsideDevProfile() throws Exception {

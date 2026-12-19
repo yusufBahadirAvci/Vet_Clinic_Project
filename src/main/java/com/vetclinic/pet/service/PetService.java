@@ -1,5 +1,8 @@
 package com.vetclinic.pet.service;
 
+import com.vetclinic.adoption.domain.AdoptionListing;
+import com.vetclinic.adoption.domain.ListingStatus;
+import com.vetclinic.adoption.repository.AdoptionListingRepository;
 import com.vetclinic.common.AgeFormatter;
 import com.vetclinic.common.PhotoUrls;
 import com.vetclinic.common.exception.FieldValidationException;
@@ -31,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Pet management in the vet panel. All business rules for pets live here. */
 @Service
@@ -42,16 +46,22 @@ public class PetService {
     static final String MICROCHIP_TAKEN = "This microchip number is used by another pet.";
     static final String UNKNOWN_OWNER = "Please select an existing owner.";
     static final String INACTIVE_OWNER = "This owner is inactive. Reactivate the owner first.";
+    static final String OPEN_LISTING = "This pet has an open adoption listing. Close the listing first.";
+
+    private static final Set<ListingStatus> OPEN_LISTING_STATUSES =
+            Set.of(ListingStatus.DRAFT, ListingStatus.ACTIVE, ListingStatus.RESERVED);
 
     private final PetRepository petRepository;
     private final UserRepository userRepository;
+    private final AdoptionListingRepository listingRepository;
     private final AgeFormatter ageFormatter;
     private final Clock clock;
 
-    public PetService(PetRepository petRepository, UserRepository userRepository, AgeFormatter ageFormatter,
-                      Clock clock) {
+    public PetService(PetRepository petRepository, UserRepository userRepository,
+                      AdoptionListingRepository listingRepository, AgeFormatter ageFormatter, Clock clock) {
         this.petRepository = petRepository;
         this.userRepository = userRepository;
+        this.listingRepository = listingRepository;
         this.ageFormatter = ageFormatter;
         this.clock = clock;
     }
@@ -85,7 +95,8 @@ public class PetService {
                 owner == null ? null : owner.getId(),
                 owner == null ? null : owner.getFullName(),
                 owner == null ? null : owner.getEmail(),
-                owner == null ? null : owner.getPhone());
+                owner == null ? null : owner.getPhone(),
+                listingRepository.findByPetId(id).map(AdoptionListing::getId).orElse(null));
     }
 
     /** Empty form; the owner is preselected when {@code ownerId} is an active owner, otherwise ignored. */
@@ -178,6 +189,8 @@ public class PetService {
                 errors.put("ownerId", UNKNOWN_OWNER);
             } else if (!owner.isActive() && !Objects.equals(owner.getId(), currentOwnerId)) {
                 errors.put("ownerId", INACTIVE_OWNER);
+            } else if (ownId != null && !Objects.equals(owner.getId(), currentOwnerId) && hasOpenListing(ownId)) {
+                errors.put("ownerId", OPEN_LISTING);
             }
         }
 
@@ -195,6 +208,12 @@ public class PetService {
         pet.setNeutered(form.isNeutered());
         pet.setPhotoUrl(photoUrl);
         pet.setOwner(owner);
+    }
+
+    private boolean hasOpenListing(Long petId) {
+        return listingRepository.findByPetId(petId)
+                .filter(l -> OPEN_LISTING_STATUSES.contains(l.getStatus()))
+                .isPresent();
     }
 
     private PetListItem toListItem(Pet pet) {

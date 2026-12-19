@@ -95,3 +95,16 @@
 - **Date:** 2026-11-30
 - **Decision:** the per-contact limits (60 s between codes, max 5 per hour), the wrong-code lockout and the per-IP limits are kept in an in-memory, thread-safe store (OtpRateLimiter, ConcurrentHashMap with atomic updates), not in the database. Per-IP limits can be turned off by configuration and are disabled in the docker profile.
 - **Rationale:** an atomic in-memory store makes the check and the record one step, so parallel requests cannot bypass the limit, and registered and unregistered contacts are limited the same way without a new table or migration. The trade-off: limits reset when the application restarts and do not work across several instances; a shared store (database table or Redis) would be needed for that. In Docker all requests can appear to come from one IP, so per-IP limits there would lock the demo.
+
+## 16. Adoption listing and application rules
+
+- **Date:** 2026-11-30
+- **Decision:**
+  - `complete()` has no button and no URL. A listing becomes ADOPTED only through application approval (Y6), which also transfers the pet.
+  - The buttons on the vet page come from the State object itself (`ListingAction.allowedIn`), so there is no second transition table.
+  - A listing is created only for a pet without an owner and without a listing. `publish` and `apply` check again that the pet has no owner, and the pet form rejects a new owner while the listing is DRAFT, ACTIVE or RESERVED.
+  - Status changes, edits and applications lock the listing row (`PESSIMISTIC_WRITE`). A second PENDING application on the same listing with the same normalized e-mail **or** phone is rejected; after a rejection the visitor may apply again.
+  - After applying, the visitor is redirected to `/adoptions/application-received`, which the existing `/adoptions/*` access rule covers.
+  - Closing a listing in Y5 leaves its pending applications PENDING.
+- **Follow-up (Y6):** closing a listing will reject its pending applications and publish `ApplicationRejectedEvent` for each of them.
+- **Rationale:** a listing must never be ADOPTED without a new owner or public for a pet that has one, and parallel requests must not bypass the checks. The lock does this without a new migration.

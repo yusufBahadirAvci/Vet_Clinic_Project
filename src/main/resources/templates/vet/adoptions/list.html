@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Adoption listings')}"></head>
+<body class="d-flex flex-column min-vh-100">
+<nav th:replace="~{fragments/layout :: navbar}"></nav>
+
+<main class="container py-4 flex-grow-1">
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <h1 class="h3 mb-3">Adoption listings</h1>
+
+    <form class="row g-2 mb-3" method="get" th:action="@{/vet/adoptions}">
+        <div class="col-8 col-md-4">
+            <label for="status" class="visually-hidden">Status</label>
+            <select class="form-select" id="status" name="status">
+                <option value="">All statuses</option>
+                <option th:each="s : ${statusOptions}" th:value="${s.key}" th:text="${s.value}"
+                        th:selected="${s.key == selectedStatus}">Draft</option>
+            </select>
+        </div>
+        <div class="col-4 col-md-2 d-grid">
+            <button type="submit" class="btn btn-outline-success">Filter</button>
+        </div>
+    </form>
+
+    <p th:if="${#lists.isEmpty(listings)}" class="text-muted">
+        No listings found. Open a pet without an owner to create one.
+    </p>
+
+    <div class="table-responsive" th:unless="${#lists.isEmpty(listings)}">
+        <table class="table table-hover align-middle">
+            <thead>
+            <tr>
+                <th scope="col">Title</th>
+                <th scope="col">Pet</th>
+                <th scope="col">Status</th>
+                <th scope="col">Pending applications</th>
+                <th scope="col">Created</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="l : ${listings}">
+                <td><a th:href="@{/vet/adoptions/{id}(id=${l.id})}" th:text="${l.title}">Title</a></td>
+                <td>
+                    <a th:href="@{/vet/pets/{id}(id=${l.petId})}" th:text="${l.petName}">Buddy</a>
+                    <span class="text-muted" th:text="|· ${l.species}|">· Dog</span>
+                </td>
+                <td><span th:replace="~{fragments/listing-card :: status(${l.status}, ${l.statusLabel})}"></span></td>
+                <td>
+                    <span class="badge" th:text="${l.pendingApplications}"
+                          th:classappend="${l.pendingApplications > 0} ? 'text-bg-primary' : 'text-bg-light'">1</span>
+                </td>
+                <td class="text-nowrap" th:text="${#temporals.format(l.createdOn, 'dd.MM.yyyy')}">01.01.2026</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

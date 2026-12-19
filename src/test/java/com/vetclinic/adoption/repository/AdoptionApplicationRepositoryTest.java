@@ -85,6 +85,37 @@ class AdoptionApplicationRepositoryTest extends AbstractIntegrationTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    void countPerListingCountsOnlyTheGivenStatus() {
+        save(buddyListing, "One", ApplicationStatus.PENDING);
+        save(buddyListing, "Two", ApplicationStatus.PENDING);
+        save(shadowListing, "Rejected", ApplicationStatus.REJECTED);
+        applicationRepository.flush();
+
+        assertThat(applicationRepository.countPerListing(ApplicationStatus.PENDING)).singleElement()
+                .satisfies(count -> {
+                    assertThat(count.getListingId()).isEqualTo(buddyListing.getId());
+                    assertThat(count.getTotal()).isEqualTo(2);
+                });
+    }
+
+    @Test
+    void existsChecksListingStatusAndContact() {
+        AdoptionApplication application = newApplication(buddyListing, "Kerem", ApplicationStatus.PENDING);
+        application.setApplicantPhone("+905321234567");
+        applicationRepository.saveAndFlush(application);
+        Long id = buddyListing.getId();
+
+        assertThat(applicationRepository.existsByListingIdAndStatusAndApplicantEmail(
+                id, ApplicationStatus.PENDING, "applicant@example.com")).isTrue();
+        assertThat(applicationRepository.existsByListingIdAndStatusAndApplicantPhone(
+                id, ApplicationStatus.PENDING, "+905321234567")).isTrue();
+        assertThat(applicationRepository.existsByListingIdAndStatusAndApplicantEmail(
+                id, ApplicationStatus.REJECTED, "applicant@example.com")).isFalse();
+        assertThat(applicationRepository.existsByListingIdAndStatusAndApplicantEmail(
+                shadowListing.getId(), ApplicationStatus.PENDING, "applicant@example.com")).isFalse();
+    }
+
     private AdoptionApplication save(AdoptionListing listing, String name, ApplicationStatus status) {
         return applicationRepository.save(newApplication(listing, name, status));
     }

@@ -18,9 +18,10 @@
         <h1 class="h3 mb-0" th:text="${pet.name}">Max</h1>
         <div class="d-flex flex-wrap gap-2">
             <a class="btn btn-outline-success" th:href="@{/vet/pets/{id}/edit(id=${pet.id})}">Edit</a>
-            <!-- Wired to the adoption listing form in Y5 -->
-            <button th:if="${pet.ownerless()}" type="button" class="btn btn-outline-primary" disabled
-                    title="Available soon">Create adoption listing</button>
+            <a th:if="${pet.listingId}" class="btn btn-outline-primary"
+               th:href="@{/vet/adoptions/{id}(id=${pet.listingId})}">View adoption listing</a>
+            <a th:if="${pet.ownerless() and pet.listingId == null}" class="btn btn-outline-primary"
+               th:href="@{/vet/adoptions/new(petId=${pet.id})}">Create adoption listing</a>
         </div>
     </div>
 

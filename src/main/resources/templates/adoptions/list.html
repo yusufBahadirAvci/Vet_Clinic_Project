@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Adoption')}"></head>
+<body class="d-flex flex-column min-vh-100">
+<nav th:replace="~{fragments/layout :: navbar}"></nav>
+
+<main class="container py-4 flex-grow-1">
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <h1 class="h3 mb-1">Pets looking for a home</h1>
+    <p class="text-muted">Choose a pet and send us an application. No account is needed.</p>
+
+    <form class="row g-2 mb-4" method="get" th:action="@{/adoptions}" th:object="${filter}">
+        <div class="col-6 col-md-3">
+            <label for="species" class="visually-hidden">Species</label>
+            <select class="form-select" th:field="*{species}">
+                <option value="">All species</option>
+                <option th:each="s : ${speciesOptions}" th:value="${s.key}" th:text="${s.value}">Dog</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-3">
+            <label for="gender" class="visually-hidden">Gender</label>
+            <select class="form-select" th:field="*{gender}">
+                <option value="">All genders</option>
+                <option th:each="g : ${genderOptions}" th:value="${g.key}" th:text="${g.value}">Male</option>
+            </select>
+        </div>
+        <div class="col-12 col-md-3">
+            <label for="age" class="visually-hidden">Age</label>
+            <select class="form-select" th:field="*{age}">
+                <option value="">All ages</option>
+                <option th:each="a : ${ageOptions}" th:value="${a.name()}" th:text="${a.label}">Baby</option>
+            </select>
+        </div>
+        <div class="col-12 col-md-3 d-flex gap-2">
+            <button type="submit" class="btn btn-success flex-grow-1">Filter</button>
+            <a class="btn btn-outline-secondary" th:href="@{/adoptions}">Clear</a>
+        </div>
+    </form>
+
+    <div th:if="${#lists.isEmpty(listings)}" class="text-center py-5 bg-light rounded">
+        <p class="display-4 mb-2" aria-hidden="true">🐾</p>
+        <h2 class="h5">No pets found</h2>
+        <p class="text-muted mb-0">No listing matches right now. Try other filters or come back soon.</p>
+    </div>
+
+    <div class="row g-4" th:unless="${#lists.isEmpty(listings)}">
+        <div class="col-12 col-sm-6 col-lg-4" th:each="l : ${listings}">
+            <div th:replace="~{fragments/listing-card :: card(${l})}"></div>
+        </div>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

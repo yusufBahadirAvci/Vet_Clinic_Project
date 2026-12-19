@@ -1,5 +1,11 @@
 package com.vetclinic.adoption.domain;
 
+import com.vetclinic.adoption.domain.state.ActiveState;
+import com.vetclinic.adoption.domain.state.AdoptedState;
+import com.vetclinic.adoption.domain.state.ClosedState;
+import com.vetclinic.adoption.domain.state.DraftState;
+import com.vetclinic.adoption.domain.state.ListingState;
+import com.vetclinic.adoption.domain.state.ReservedState;
 import com.vetclinic.pet.domain.Pet;
 import com.vetclinic.user.domain.User;
 import jakarta.persistence.Column;
@@ -64,4 +70,15 @@ public class AdoptionListing {
     @Generated(event = EventType.INSERT)
     @Column(name = "updated_at", nullable = false, insertable = false)
     private OffsetDateTime updatedAt;
+
+    /** State object of the current status. Every status change must be computed by it. */
+    public ListingState state() {
+        return switch (status) {
+            case DRAFT -> new DraftState();
+            case ACTIVE -> new ActiveState();
+            case RESERVED -> new ReservedState();
+            case ADOPTED -> new AdoptedState();
+            case CLOSED -> new ClosedState();
+        };
+    }
 }

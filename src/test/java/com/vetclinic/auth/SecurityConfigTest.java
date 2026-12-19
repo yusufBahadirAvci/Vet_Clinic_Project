@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.vetclinic.user.repository.UserRepository;
 
+import com.vetclinic.adoption.service.PublicAdoptionService;
 import com.vetclinic.common.web.HomeController;
 
 @WebMvcTest(HomeController.class)
@@ -29,6 +30,8 @@ class SecurityConfigTest {
     private MockMvc mockMvc;
     @MockitoBean
     private UserRepository userRepository;
+    @MockitoBean
+    private PublicAdoptionService publicAdoptionService;
 
     @Test
     void anonymousCanOpenHomeAndPrivacyPages() throws Exception {
