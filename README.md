@@ -8,8 +8,8 @@ A website for a veterinary clinic, built for the Software Design course by Ceyli
 
 Owners cannot register themselves. A veterinarian creates them, or the system creates them when an adoption is approved.
 
-> Status: login, owner portal, vet panel, vaccinations, security hardening and reminders are done.
-> The adoption module (listings, public pages, approval) is still in progress; see `docs/TASKS.md`.
+> Status: login, owner portal, vet panel, vaccinations, security hardening, reminders, adoption listings and
+> applications are done. Approving an application and transferring the pet to its new owner (task Y6) is in progress.
 
 ## Tech stack
 
@@ -74,7 +74,7 @@ com.vetclinic
 ├── user          User entity, owner management in the vet panel
 ├── pet           Pet entity, pet management, owner portal, PetProfileFacade
 ├── vaccination   Vaccine, Vaccination, vaccination management, reminder job
-├── adoption      Listings, applications, adoption events
+├── adoption      Listings (State pattern), public pages, applications, adoption events
 └── common        ContactNormalizer, AgeFormatter, LogMasker, error handling, Clock, home page
 ```
 
@@ -89,7 +89,7 @@ Diagrams are in `docs/uml` (PlantUML sources and PNG exports, see `docs/uml/READ
 | Facade | `PetProfileFacade` | `pet/service/PetProfileFacade.java` | One call builds the pet page (pet, vaccinations, status, age) so the controller stays thin. |
 | Observer | `VaccineReminderJob`, `VaccineDueEvent`, `VaccineReminderListener` | `vaccination/`, `notification/listener/` | The job only announces that a dose is due; a listener decides how to notify. |
 | Observer | `PetAdoptedEvent`, `ApplicationRejectedEvent`, `AdoptionNotificationListener` | `adoption/event/`, `notification/listener/` | Adoption results are sent after the transaction commits. |
-| State | `ListingState` and its five state classes | `adoption/domain/state/` | Planned (task Y5): the listing lifecycle without `if/else` chains. |
+| State | `ListingState`, `DraftState`, `ActiveState`, `ReservedState`, `AdoptedState`, `ClosedState` | `adoption/domain/state/` | Each listing status allows only its own transitions; an invalid one throws `IllegalStateTransitionException`, without `if/else` chains on the status. |
 
 ## Security
 
@@ -108,6 +108,8 @@ Diagrams are in `docs/uml` (PlantUML sources and PNG exports, see `docs/uml/READ
 ```
 
 Docker must be running because the database tests use Testcontainers. Unit tests cover the services, MockMvc tests cover the controllers, and the integration tests extend `AbstractIntegrationTest`.
+
+The coverage report (JaCoCo, unit and integration tests together) is written to `target/site/jacoco/index.html`.
 
 ## Team workflow
 

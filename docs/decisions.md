@@ -108,3 +108,9 @@
   - Closing a listing in Y5 leaves its pending applications PENDING.
 - **Follow-up (Y6):** closing a listing will reject its pending applications and publish `ApplicationRejectedEvent` for each of them.
 - **Rationale:** a listing must never be ADOPTED without a new owner or public for a pet that has one, and parallel requests must not bypass the checks. The lock does this without a new migration.
+
+## 17. Test coverage with JaCoCo
+
+- **Date:** 2026-12-19
+- **Decision:** `jacoco-maven-plugin` 0.8.16 (build plugin only, no runtime dependency; agreed with Yusuf in the review of PR #15). Unit and integration tests write to one `target/jacoco.exec`; `./mvnw verify` writes the HTML report to `target/site/jacoco/index.html`. Surefire and failsafe use `@{argLine}` so the JaCoCo agent and the locale flags are both passed. The build does not fail on a coverage number.
+- **Rationale:** NFR-12 asks for 70%+ coverage of the service layer, which needs a measurement. Spring Boot does not manage the JaCoCo version, so it is pinned here; 0.8.16 also supports the newer JDKs that some developer machines run. A coverage gate would make CI fail for reasons unrelated to correctness, so the number is checked in review instead.
