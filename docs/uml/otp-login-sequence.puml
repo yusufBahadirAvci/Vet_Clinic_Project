@@ -1,20 +1,24 @@
 @startuml otp-login-sequence
-' VetClinic – OTP login sequence diagram (C1, Ceylin)
-' Class names match CLAUDE.md and TASKS.md (C2, C3, C5).
+' VetClinic – OTP login sequence diagram
+' C1 (Ceylin), updated in C7 to match the code after C3 and C5:
+' LoginController, OtpRateLimiter, OtpService, AsyncNotificationDispatcher, SessionLoginService.
 
 skinparam sequenceMessageAlign center
 skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 220
 autonumber "<b>[0]"
 
 actor "User" as U
 boundary "LoginController" as LC
-control "OtpService" as OS
-control "OtpRateLimiter" as RL
+control "OtpRateLimiter\n(in memory)" as RL
 control "ContactNormalizer" as CN
+control "OtpService" as OS
 entity "UserRepository" as UR
 entity "OtpCodeRepository" as OR
 control "OtpCodeGenerator" as GEN
 control "PasswordEncoder\n(BCrypt)" as PE
+control "AsyncNotificationDispatcher" as AD
+control "NotificationService" as NSV
 control "NotificationSenderFactory" as NF
 participant "NotificationSender\n(EmailSender | MockSmsSender)" as NS
 control "SessionLoginService" as SL
@@ -23,98 +27,148 @@ control "SessionLoginService" as SL
 
 U -> LC : POST /login (e-mail or phone)
 activate LC
-LC -> OS : requestCode(rawContact)
-activate OS
-OS -> CN : normalize(rawContact)
-alt invalid format
-  CN --> OS : InvalidContactException
-  OS --> LC : InvalidContactException
-  LC --> U : form error\n"Enter a valid e-mail or mobile number"
-else valid
-  CN --> OS : normalizedContact + ContactType
-  OS -> RL : check(normalizedContact)
-  note right of RL : Added in C5\n(60 s cooldown, max 5 codes per hour)
-  alt less than 60 s since last code / more than 5 codes in the last hour
-    RL --> OS : limit exceeded
-    OS --> LC : RateLimited(remainingSeconds)
-    LC --> U : "Please wait 42 seconds before requesting a new code"
-  else within limits
-    RL --> OS : allowed
-    OS -> UR : findByEmail / findByPhone
-    alt user not found or inactive
-      UR --> OS : Optional.empty()
-      note over OS : Returns silently,\nnothing is sent
-    else active user found
-      UR --> OS : user
-      OS -> OR : invalidate the user's\nunused previous codes
-      OS -> GEN : generate()
-      GEN --> OS : "483920" (SecureRandom)
-      OS -> PE : encode(code)
-      PE --> OS : codeHash
-      OS -> OR : save(userId, channel, destination,\ncodeHash, expiresAt = now + 5 min)
-      OS -> NF : get(channel)
-      note right of NF : EMAIL → EmailSender\nSMS → MockSmsSender\n(Strategy + Factory)
-      NF --> OS : sender
-      OS -> NS : send(destination, subject, message)
-      activate NS
-      NS --> OS
-      deactivate NS
+LC -> RL : tryAcquireCodeRequestFromAddress(clientAddress)
+alt too many requests from this address (off in the docker profile)
+  RL --> LC : Decision(not allowed)
+  LC --> U : login page\n"Too many requests. Please try again in 7 minutes."
+else allowed
+  RL --> LC : allowed
+  LC -> CN : normalize(rawContact)
+  alt invalid format
+    CN --> LC : InvalidContactException
+    LC --> U : form error\n"Enter a valid e-mail address or mobile number"
+  else valid
+    CN --> LC : contact (+905321234567 or lower-case e-mail)
+    LC -> LC : session["otpContact"] = contact
+    LC -> RL : tryAcquire(contact)
+    note right of RL
+      One atomic step (ConcurrentHashMap.compute):
+      at least 60 s since the last code and
+      at most 5 codes per hour for this contact.
+      It never reads the database, so a contact
+      without an account gets the same answers.
+    end note
+    alt limit reached
+      RL --> LC : Decision(not allowed, waitSeconds)
+      LC --> U : 302 → /login/verify\n"Please wait 42 seconds before requesting a new code"\nor "Too many codes requested. Please try again in 37 minutes."
+    else allowed
+      RL --> LC : allowed
+      LC -> OS : requestCode(contact)
+      activate OS
+      OS -> UR : findByEmail / findByPhone
+      alt no user or user inactive
+        UR --> OS : empty
+        OS -> PE : matches("000000", dummyHash)
+        note right of OS : Nothing is sent. The dummy BCrypt check\nmakes the answer take as long as for a real user.
+      else active user
+        UR --> OS : user
+        OS -> OR : set usedAt on the user's unused codes
+        OS -> GEN : generate()
+        GEN --> OS : "483920" (SecureRandom)
+        OS -> PE : encode(code)
+        PE --> OS : codeHash
+        OS -> OR : save(user, channel, destination,\ncodeHash, expiresAt = now(Clock) + 5 min)
+        OS -> AD : notifyContactAfterCommit(contact, subject, message)
+        note right of AD : Registered for after the commit;\nthe response does not wait for it.
+      end
+      OS --> LC
+      deactivate OS
+      LC --> U : 302 → /login/verify\n"If your details are registered, a verification code has been sent."
     end
-    OS --> LC
-    LC --> U : 302 → /login/verify\n"If your details are registered, a verification code has been sent"
   end
 end
-deactivate OS
 deactivate LC
+
+... after the commit, on the e-mail or SMS executor thread ...
+
+AD -> NSV : notifyContact(contact, subject, message)
+activate NSV
+NSV -> NF : get(EMAIL or SMS)
+note right of NF : EMAIL → EmailSender (Mailpit)\nSMS → MockSmsSender (sms_outbox)\nStrategy + Factory
+NF --> NSV : sender
+NSV -> NS : send(destination, subject, message)
+activate NS
+NS --> NSV
+deactivate NS
+NSV --> AD
+deactivate NSV
+note over AD : A failure is logged with the masked contact\nand the exception class only.
 
 == 2. Verify code ==
 
 U -> LC : POST /login/verify (6-digit code)
 activate LC
-note right of LC : Contact info is\nread from the session
-LC -> OS : verifyCode(contact, code)
-activate OS
-OS -> OR : get latest unused code
-OR --> OS : otpCode (or empty)
-
-alt no code or expired (expiresAt < now)
-  OS --> LC : VerifyResult.INVALID
-else code exists
-  OS -> PE : matches(code, codeHash)
-  PE --> OS : result
-  alt wrong code
-    OS -> OR : attemptCount++
-    alt attemptCount = 5
-      OS -> OR : invalidate code
-      OS --> LC : VerifyResult.LOCKED
-    else attemptCount < 5
-      OS --> LC : VerifyResult.INVALID
-    end
-    note over OS : No exception is thrown;\notherwise attemptCount++\nwould be rolled back (CLAUDE.md rule 12)
-  else correct code
-    OS -> OR : usedAt = now
-    OS --> LC : VerifyResult.SUCCESS(user)
-  end
-end
-deactivate OS
-
-alt SUCCESS
-  LC -> SL : loginAs(user, request, response)
-  activate SL
-  SL -> SL : request.changeSessionId()\n(session fixation protection)
-  SL -> SL : create SecurityContext and save it\nto the session via\nHttpSessionSecurityContextRepository
-  SL --> LC
-  deactivate SL
-  alt role = VET
-    LC --> U : 302 → /vet
-  else role = OWNER
-    LC --> U : 302 → /my/pets
-  end
-else INVALID
-  LC --> U : "The code is invalid or has expired"
-else LOCKED
+LC -> LC : contact = session["otpContact"]
+LC -> RL : tryAcquireVerifyFromAddress(clientAddress)
+alt too many verify attempts from this address (off in the docker profile)
+  RL --> LC : Decision(not allowed)
+  LC --> U : "Too many requests. Please try again in 7 minutes."
+else allowed
+RL --> LC : allowed
+LC -> RL : reserveVerifyAttempt(contact)
+alt 5 wrong codes already since the last code
+  RL --> LC : Attempt(allowed = false)
   LC --> U : "Too many failed attempts, please request a new code"
+else attempt reserved
+  RL --> LC : Attempt(allowed, lastAttempt)
+  LC -> OS : verifyCode(contact, code)
+  activate OS
+  OS -> UR : findByEmail / findByPhone
+  OS -> OR : findTopByDestinationOrderByCreatedAtDesc(contact)
+  alt no active user or no code
+    OS -> PE : matches(code, dummyHash)
+    OS --> LC : INVALID
+  else code used, expired (now >= expiresAt) or out of attempts
+    OS -> PE : matches(code, dummyHash)
+    OS --> LC : INVALID or LOCKED
+  else code can be checked
+    OS -> OR : takeAttempt(id, 5)
+    note right of OR : UPDATE ... SET attempt_count = attempt_count + 1\nWHERE id = ? AND attempt_count < 5\n(before the comparison, so parallel guesses\ncannot all be checked)
+    OS -> PE : matches(code, codeHash)
+    alt wrong code
+      PE --> OS : false
+      OS --> LC : INVALID (LOCKED on the 5th attempt)
+      note over OS : No exception: the attempt must be committed;\nan exception would roll it back (CLAUDE.md rule 12).
+    else correct code
+      PE --> OS : true
+      OS -> OR : markUsed(id, now)
+      note right of OR : Conditional UPDATE: a code logs in only once,\neven from two browsers at the same moment.
+      OS --> LC : SUCCESS(user)
+    end
+  end
+  deactivate OS
+
+  alt SUCCESS
+    LC -> RL : clearFailedAttempts(contact)
+    LC -> LC : remove session["otpContact"]
+    LC -> SL : loginAs(user, request, response)
+    activate SL
+    SL -> SL : request.changeSessionId()\n(session fixation protection)
+    SL -> SL : save the SecurityContext in the session\n(HttpSessionSecurityContextRepository)
+    SL -> SL : issue a new CSRF token
+    SL --> LC
+    deactivate SL
+    alt role = VET
+      LC --> U : 302 → /vet
+    else role = OWNER
+      LC --> U : 302 → /my/pets
+    end
+  else INVALID or LOCKED
+    LC --> U : lastAttempt ? "Too many failed attempts, please request a new code"\n: "The code is invalid or has expired"
+    note right of LC : The message depends only on the limiter's count,\nnever on whether the contact has an account.
+  end
 end
+end
+deactivate LC
+
+== 3. Resend code ==
+
+U -> LC : POST /login/resend (after the 60 s countdown)
+activate LC
+LC -> RL : tryAcquireCodeRequestFromAddress(clientAddress)
+LC -> RL : tryAcquire(session["otpContact"])
+note right of LC : Same steps as 1. Request code from tryAcquire(contact) on
+LC --> U : 302 → /login/verify
 deactivate LC
 
 @enduml
