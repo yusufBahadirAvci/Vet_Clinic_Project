@@ -279,7 +279,12 @@ class OtpServiceTest {
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         verify(notificationService).notifyContact(eq(EMAIL), eq(OtpService.SUBJECT), body.capture());
         assertThat(body.getValue()).isEqualTo(
-                "Your VetClinic verification code is 123456. It is valid for 5 minutes. Do not share it with anyone.");
+                "Your VetClinic verification code:\n\n123456\n\nIt is valid for 5 minutes. Do not share it with anyone.");
+    }
+
+    @Test
+    void theCodeStandsAloneOnItsOwnLineSoADoubleClickSelectsOnlyTheDigits() {
+        assertThat(OtpService.message("353621").lines()).contains("353621");
     }
 
     @Test

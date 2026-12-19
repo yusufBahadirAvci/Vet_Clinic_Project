@@ -27,7 +27,7 @@
             <tr th:each="m : ${messages}">
                 <td class="text-nowrap" th:text="${m.sentAt}">2026-01-01 12:00:00</td>
                 <td class="text-nowrap" th:text="${m.phone}">+905321234567</td>
-                <td th:text="${m.message}">Message</td>
+                <td class="text-pre-line" th:text="${m.message}">Message</td>
             </tr>
             </tbody>
         </table>

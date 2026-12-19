@@ -272,6 +272,30 @@ class LoginControllerTest {
         }
     }
 
+    @Test
+    void codeCopiedWithTheFullStopOrTypedInGroupsIsAccepted() throws Exception {
+        User user = new User();
+        user.setRole(Role.VET);
+        when(otpService.verifyCode(PHONE, "353621")).thenReturn(VerifyResult.success(user));
+
+        verifyCode(sessionWithContact(), "353621.", "10.0.0.1").andExpect(redirectedUrl("/vet"));
+        verifyCode(sessionWithContact(), " 353 621 ", "10.0.0.2").andExpect(redirectedUrl("/vet"));
+        verifyCode(sessionWithContact(), "353-621", "10.0.0.3").andExpect(redirectedUrl("/vet"));
+
+        verify(otpService, times(3)).verifyCode(PHONE, "353621");
+    }
+
+    @Test
+    void inputWithoutExactlySixDigitsIsAFormErrorAndTheCodeIsNotChecked() throws Exception {
+        verifyCode(sessionWithContact(), "35362.", "10.0.0.1")
+                .andExpect(view().name("login-verify"))
+                .andExpect(model().attributeHasFieldErrors("verifyForm", "code"));
+        verifyCode(sessionWithContact(), "code: 3536210", "10.0.0.2")
+                .andExpect(model().attributeHasFieldErrors("verifyForm", "code"));
+
+        verify(otpService, never()).verifyCode(anyString(), any());
+    }
+
     // ---- helpers ----
 
     private ResultActions requestCode(MockHttpSession session, String contact, String address) throws Exception {

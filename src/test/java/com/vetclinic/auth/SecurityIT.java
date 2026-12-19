@@ -64,7 +64,8 @@ class SecurityIT extends AbstractIntegrationTest {
     private static final String PHONE_A = "+905320000011";
     private static final String PHONE_B = "+905320000012";
     private static final String KNOWN_CODE = "424242";
-    private static final Pattern CODE_IN_MESSAGE = Pattern.compile("code is (\\d{6})");
+    /** The code stands alone on its own line (no punctuation next to it). */
+    private static final Pattern CODE_IN_MESSAGE = Pattern.compile("(?m)^(\\d{6})$");
 
     @Autowired
     private MockMvc mockMvc;

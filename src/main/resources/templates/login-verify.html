@@ -20,7 +20,7 @@
                     <label for="code" class="form-label">6-digit code</label>
                     <input type="text" id="code" th:field="*{code}" class="form-control form-control-lg text-center"
                            th:classappend="${#fields.hasErrors('code')} ? 'is-invalid'"
-                           inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+                           inputmode="numeric" maxlength="20"
                            autocomplete="one-time-code" autofocus required>
                     <div class="invalid-feedback" th:errors="*{code}">The code is invalid or has expired</div>
                 </div>
