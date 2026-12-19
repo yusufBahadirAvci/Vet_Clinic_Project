@@ -1,6 +1,6 @@
 # Report sections
 
-Written by Ceylin (task C7). Yusuf's sections (database design, adoption module, State pattern, Docker, Git workflow) are added by task Y7.
+Sections 1–5 were written by Ceylin (task C7), sections 6–10 by Yusuf (task Y7).
 
 | File | Content |
 |---|---|
