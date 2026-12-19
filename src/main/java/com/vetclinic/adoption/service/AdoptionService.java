@@ -49,7 +49,7 @@ import java.util.stream.Collectors;
 
 /**
  * Adoption listings in the vet panel, visitors' applications and the vet's decisions on them
- * (docs/decisions.md, decisions 16 and 17). Decisions publish {@link PetAdoptedEvent} and
+ * (docs/decisions.md, decisions 16 and 18). Decisions publish {@link PetAdoptedEvent} and
  * {@link ApplicationRejectedEvent} inside the transaction; the listeners run only after it commits.
  */
 @Service

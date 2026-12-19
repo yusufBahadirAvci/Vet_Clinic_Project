@@ -28,6 +28,9 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<jacoco.version>0.8.16</jacoco.version>
+		<!-- Filled by jacoco:prepare-agent; empty default so surefire/failsafe still start when JaCoCo is skipped. -->
+		<argLine></argLine>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -148,15 +151,38 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
 				<configuration>
-					<argLine>-Duser.language=en -Duser.country=US</argLine>
+					<!-- @{argLine} keeps the JaCoCo agent; the locale flags are added after it. -->
+					<argLine>@{argLine} -Duser.language=en -Duser.country=US</argLine>
 				</configuration>
 			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-failsafe-plugin</artifactId>
 				<configuration>
-					<argLine>-Duser.language=en -Duser.country=US</argLine>
+					<argLine>@{argLine} -Duser.language=en -Duser.country=US</argLine>
 				</configuration>
+			</plugin>
+			<plugin>
+				<!-- Test coverage: unit and integration tests write to one target/jacoco.exec;
+				     ./mvnw verify writes the HTML report to target/site/jacoco/index.html. -->
+				<groupId>org.jacoco</groupId>
+				<artifactId>jacoco-maven-plugin</artifactId>
+				<version>${jacoco.version}</version>
+				<executions>
+					<execution>
+						<id>prepare-agent</id>
+						<goals>
+							<goal>prepare-agent</goal>
+						</goals>
+					</execution>
+					<execution>
+						<id>report</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>report</goal>
+						</goals>
+					</execution>
+				</executions>
 			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>

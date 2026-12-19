@@ -106,10 +106,16 @@
   - Status changes, edits and applications lock the listing row (`PESSIMISTIC_WRITE`). A second PENDING application on the same listing with the same normalized e-mail **or** phone is rejected; after a rejection the visitor may apply again.
   - After applying, the visitor is redirected to `/adoptions/application-received`, which the existing `/adoptions/*` access rule covers.
   - Closing a listing in Y5 leaves its pending applications PENDING.
-- **Follow-up (Y6, done, see decision 17):** closing a listing rejects its pending applications and publishes `ApplicationRejectedEvent` for each of them.
+- **Follow-up (Y6, done, see decision 18):** closing a listing rejects its pending applications and publishes `ApplicationRejectedEvent` for each of them.
 - **Rationale:** a listing must never be ADOPTED without a new owner or public for a pet that has one, and parallel requests must not bypass the checks. The lock does this without a new migration.
 
-## 17. Application approval and ownership transfer
+## 17. Test coverage with JaCoCo
+
+- **Date:** 2026-12-19
+- **Decision:** `jacoco-maven-plugin` 0.8.16 (build plugin only, no runtime dependency; agreed with Yusuf in the review of PR #15). Unit and integration tests write to one `target/jacoco.exec`; `./mvnw verify` writes the HTML report to `target/site/jacoco/index.html`. Surefire and failsafe use `@{argLine}` so the JaCoCo agent and the locale flags are both passed. The build does not fail on a coverage number.
+- **Rationale:** NFR-12 asks for 70%+ coverage of the service layer, which needs a measurement. Spring Boot does not manage the JaCoCo version, so it is pinned here; 0.8.16 also supports the newer JDKs that some developer machines run. A coverage gate would make CI fail for reasons unrelated to correctness, so the number is checked in review instead.
+
+## 18. Application approval and ownership transfer
 
 - **Date:** 2026-12-19
 - **Decision:**
