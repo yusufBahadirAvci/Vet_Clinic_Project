@@ -9,5 +9,3 @@ Written by Ceylin (task C7). Yusuf's sections (database design, adoption module,
 | `03-security.md` | Threats and measures (OTP limits, IDOR, CSRF, session fixation, logs, KVKK) |
 | `04-observer-reminders.md` | Events, reminder job, adoption notifications |
 | `05-facade.md` | `PetProfileFacade` and the owner portal |
-
-Some chapters mention the adoption approval (task Y6). They describe what exists now and are updated when Y6 is merged.
