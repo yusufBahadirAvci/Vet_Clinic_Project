@@ -109,6 +109,7 @@ package "com.vetclinic.adoption.domain" {
     APPROVED
     REJECTED
   }
+  interface "state.ListingState" as ListingState
 }
 
 package "com.vetclinic.auth.domain" {
@@ -143,7 +144,7 @@ Pet "0..*" --> "0..1" User : owner
 Vaccination "0..*" --> "1" Pet : pet
 Vaccination "0..*" --> "1" Vaccine : vaccine
 Vaccination "0..*" --> "1" User : vet
-AdoptionListing "0..1" --> "1" Pet : pet
+AdoptionListing "0..1" --> "1" Pet : pet (@OneToOne, unique)
 AdoptionListing "0..*" --> "1" User : createdBy
 AdoptionApplication "0..*" --> "1" AdoptionListing : listing
 OtpCode "0..*" --> "1" User : user
@@ -152,8 +153,9 @@ OtpCode "0..*" --> "1" User : user
 User ..> Role
 Pet ..> Species
 Pet ..> Gender
-Vaccine ..> Species
+Vaccine ..> Species : targetSpecies (null = all)
 AdoptionListing ..> ListingStatus
+AdoptionListing ..> ListingState : state()
 AdoptionApplication ..> ApplicationStatus
 OtpCode ..> Channel
 
@@ -162,6 +164,14 @@ note bottom of SmsOutboxMessage
   (@Enumerated(EnumType.STRING)).
   createdAt is filled by DEFAULT now()
   (insertable = false, updatable = false + @Generated).
+  Business timestamps (kvkkConsentAt, decidedAt,
+  reminderSentAt, expiresAt, usedAt, updatedAt)
+  are set by services from the injected Clock.
+end note
+
+note right of AdoptionListing
+  state() returns the State object of status
+  (see class-adoption-state.puml).
 end note
 
 @enduml

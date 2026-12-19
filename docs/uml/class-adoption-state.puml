@@ -4,6 +4,15 @@ title VetClinic – Adoption Listing (State pattern)
 
 skinparam classAttributeIconSize 0
 
+package "com.vetclinic.adoption.service" {
+  class AdoptionService <<Service>> {
+    + transition(id : Long, action : ListingAction) : ListingStatus
+    + approve(listingId : Long, applicationId : Long) : ApprovalResult
+    + apply(listingId : Long, form : ApplicationForm) : void
+    - canComplete(state : ListingState) : boolean
+  }
+}
+
 package "com.vetclinic.adoption.domain" {
   class AdoptionListing <<Entity>> {
     - status : ListingStatus
@@ -18,39 +27,51 @@ package "com.vetclinic.adoption.domain" {
     CLOSED
   }
 
+  enum ListingAction {
+    PUBLISH
+    RESERVE
+    RELEASE
+    CLOSE
+    REOPEN
+    + applyTo(state : ListingState) : ListingStatus
+    + {static} allowedIn(state : ListingState) : List<ListingAction>
+    + path() : String
+    + {static} fromPath(path : String) : Optional<ListingAction>
+  }
+
   class AdoptionRuleException <<Exception>>
 }
 
 package "com.vetclinic.adoption.domain.state" {
   interface ListingState {
-    + status() : ListingStatus
+    + {abstract} status() : ListingStatus
+    + {abstract} acceptsApplications() : boolean
     + publish() : ListingStatus
     + reserve() : ListingStatus
     + release() : ListingStatus
     + complete() : ListingStatus
     + close() : ListingStatus
     + reopen() : ListingStatus
-    + acceptsApplications() : boolean
   }
 
   class DraftState {
     + status() : ListingStatus
-    + publish() : ListingStatus
     + acceptsApplications() : boolean
+    + publish() : ListingStatus
   }
   class ActiveState {
     + status() : ListingStatus
+    + acceptsApplications() : boolean
     + reserve() : ListingStatus
     + complete() : ListingStatus
     + close() : ListingStatus
-    + acceptsApplications() : boolean
   }
   class ReservedState {
     + status() : ListingStatus
+    + acceptsApplications() : boolean
     + release() : ListingStatus
     + complete() : ListingStatus
     + close() : ListingStatus
-    + acceptsApplications() : boolean
   }
   class AdoptedState {
     + status() : ListingStatus
@@ -58,15 +79,17 @@ package "com.vetclinic.adoption.domain.state" {
   }
   class ClosedState {
     + status() : ListingStatus
-    + reopen() : ListingStatus
     + acceptsApplications() : boolean
+    + reopen() : ListingStatus
   }
 
-  class IllegalStateTransitionException <<Exception>>
+  class IllegalStateTransitionException <<Exception>> {
+    + IllegalStateTransitionException(from : ListingStatus, operation : String)
+  }
 }
 
 AdoptionListing --> ListingStatus : status
-AdoptionListing ..> ListingState : state() selects by status
+AdoptionListing ..> ListingState : state() creates by status
 ListingState ..> ListingStatus : returns next status
 
 DraftState ..|> ListingState
@@ -75,16 +98,22 @@ ReservedState ..|> ListingState
 AdoptedState ..|> ListingState
 ClosedState ..|> ListingState
 
-ListingState ..> IllegalStateTransitionException : throws
+ListingState ..> IllegalStateTransitionException : default methods throw
 IllegalStateTransitionException --|> AdoptionRuleException
 
+ListingAction ..> ListingState : calls one transition
+AdoptionService --> AdoptionListing : locks row, then state()
+AdoptionService ..> ListingAction : manual transitions
+AdoptionService ..> ListingState : approve(): state().complete()
+
 note right of ListingState
-  Each state class implements status() and acceptsApplications()
-  and overrides only its valid transitions;
-  every other method throws IllegalStateTransitionException.
+  The six transition methods are **default** methods that throw
+  IllegalStateTransitionException. Each state class overrides only
+  its valid transitions; they return the next status and have
+  no side effects.
   DRAFT.publish() -> ACTIVE
   ACTIVE.reserve() -> RESERVED
-  ACTIVE.complete() -> ADOPTED (RESERVED is optional)
+  ACTIVE.complete() -> ADOPTED (RESERVED is optional, decision 7)
   ACTIVE.close() / RESERVED.close() -> CLOSED
   RESERVED.release() -> ACTIVE
   RESERVED.complete() -> ADOPTED
@@ -92,9 +121,16 @@ note right of ListingState
   acceptsApplications() is true only in ActiveState.
 end note
 
+note bottom of ListingAction
+  Buttons the vet may press. complete() is not an action:
+  a listing becomes ADOPTED only through approve().
+  allowedIn(state) tries each action on the State object,
+  so there is no second transition table (decision 16).
+end note
+
 note bottom of AdoptionListing
   Transitions go only through state():
-  status = state().publish();
+  listing.setStatus(action.applyTo(listing.state()));
 end note
 
 @enduml
