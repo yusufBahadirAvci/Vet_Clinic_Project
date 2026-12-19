@@ -21,7 +21,8 @@ change reviewed by the other person, and avoid merge conflicts and "waiting for 
 
 ## 10.3 Pull request, review and required CI
 
-Every change reached `main` through a pull request (20 PRs, #1–#20, from 30 October to 19 December 2026):
+Every change reached `main` through a pull request (more than 20 PRs, starting with #1 on 30 October 2026; see the
+screenshot below):
 
 1. The author runs `./mvnw verify` locally (Docker running, Testcontainers) and opens the PR.
 2. **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: Ubuntu, Temurin 21 with the Maven cache,
@@ -31,7 +32,12 @@ Every change reached `main` through a pull request (20 PRs, #1–#20, from 30 Oc
    decision record, for example the JaCoCo plugin was agreed in the review of PR #15.
 4. The PR is merged only when it is approved and CI is green. Then both pull `main`.
 
-*(Screenshot of the PR history on GitHub: to be added in the final report.)*
+![Closed pull requests on GitHub, each marked Approved, most with 2/2 checks passed](images/pr-history.jpg)
+
+*The PR history on GitHub. Each row shows the author and "Approved" (the other team member's review); from PR #4 on,
+the checks column shows the CI result (2/2 passed). The first PRs (#1–#3, #5) show no checks: CI was added by task C2 in
+PR #4. Ceylin's PRs are marked "Collaborator" and Yusuf's "Owner",
+because the repository is under Yusuf's account.*
 
 **A phase starts only when both tasks of the previous phase are merged** (`CLAUDE.md`). Everybody then starts from the
 same `main`, and a phase never builds on code that might still change in review.
