@@ -7,20 +7,33 @@
 <main class="container py-4 flex-grow-1">
     <div th:replace="~{fragments/layout :: flash}"></div>
 
-    <section class="p-4 p-md-5 mb-4 bg-light rounded-3">
-        <h1 class="display-5 fw-bold">Welcome to VetClinic</h1>
-        <p class="lead">
-            Caring for your pets, from their first vaccination onwards. Pet owners can check their pets'
-            vaccination cards online, and anyone can give a pet in need a new home.
-        </p>
-        <div class="d-grid gap-2 d-sm-flex">
-            <a class="btn btn-success btn-lg" th:href="@{/adoptions}">View adoption listings</a>
-            <a class="btn btn-outline-success btn-lg" th:href="@{/my/pets}">My pet's vaccination card</a>
+    <section class="hero p-4 p-md-5 mb-5">
+        <div class="row align-items-center g-4">
+            <div class="col-lg-7">
+                <span class="hero-eyebrow"><span aria-hidden="true">🐾</span> Veterinary clinic · Istanbul</span>
+                <h1 class="display-5 mb-3">Welcome to VetClinic</h1>
+                <p class="lead mb-4">
+                    Caring for your pets, from their first vaccination onwards. Pet owners can check their pets'
+                    vaccination cards online, and anyone can give a pet in need a new home.
+                </p>
+                <div class="d-grid gap-2 d-sm-flex">
+                    <a class="btn btn-light btn-lg" th:href="@{/adoptions}">View adoption listings</a>
+                    <a class="btn btn-outline-light btn-lg" th:href="@{/my/pets}">My pet's vaccination card</a>
+                </div>
+            </div>
+            <div class="col-lg-5 d-none d-lg-block">
+                <div class="hero-art" aria-hidden="true">
+                    <span class="bubble bubble-1">🐶</span>
+                    <span class="bubble bubble-2">🐱</span>
+                    <span class="bubble bubble-3">🐰</span>
+                    <span class="bubble bubble-4">🐦</span>
+                </div>
+            </div>
         </div>
     </section>
 
-    <section class="mb-4" th:unless="${#lists.isEmpty(latestListings)}">
-        <h2 class="h4 mb-3">Latest listings</h2>
+    <section class="mb-5" th:unless="${#lists.isEmpty(latestListings)}">
+        <h2 class="h4 mb-3 section-title">Latest listings</h2>
         <div class="row g-4">
             <div class="col-12 col-sm-6 col-lg-4" th:each="l : ${latestListings}">
                 <div th:replace="~{fragments/listing-card :: card(${l})}"></div>
@@ -28,18 +41,37 @@
         </div>
     </section>
 
-    <section class="row gy-4">
-        <div class="col-md-6">
-            <h2 class="h4">How does it work?</h2>
-            <ul>
-                <li>Our veterinarians register you and your pets at the clinic.</li>
-                <li>You log in with a one-time code sent to your e-mail or phone, so no password is needed.</li>
-                <li>You see your pets and their vaccination history, and we remind you before a vaccine is due.</li>
-            </ul>
-        </div>
-        <div class="col-md-6">
-            <h2 class="h4">Visit us</h2>
-            <div th:replace="~{fragments/layout :: contact}"></div>
+    <section class="mb-5">
+        <h2 class="h4 mb-3 section-title">How does it work?</h2>
+        <ol class="row g-4 list-unstyled mb-0">
+            <li class="col-md-4 step-card">
+                <div class="card h-100"><div class="card-body p-4">
+                    <span class="step-number">1</span>
+                    <p class="mb-0">Our veterinarians register you and your pets at the clinic.</p>
+                </div></div>
+            </li>
+            <li class="col-md-4 step-card">
+                <div class="card h-100"><div class="card-body p-4">
+                    <span class="step-number">2</span>
+                    <p class="mb-0">You log in with a one-time code sent to your e-mail or phone, so no password is needed.</p>
+                </div></div>
+            </li>
+            <li class="col-md-4 step-card">
+                <div class="card h-100"><div class="card-body p-4">
+                    <span class="step-number">3</span>
+                    <p class="mb-0">You see your pets and their vaccination history, and we remind you before a vaccine is due.</p>
+                </div></div>
+            </li>
+        </ol>
+    </section>
+
+    <section class="card visit-card">
+        <div class="card-body p-4 p-md-5 d-md-flex align-items-center gap-4">
+            <div class="display-4 mb-3 mb-md-0" aria-hidden="true">🏥</div>
+            <div>
+                <h2 class="h4">Visit us</h2>
+                <div th:replace="~{fragments/layout :: contact}"></div>
+            </div>
         </div>
     </section>
 </main>
