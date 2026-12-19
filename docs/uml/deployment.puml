@@ -37,6 +37,8 @@ note right of app
   mailpit (service_started).
   db healthcheck: pg_isready -U vetclinic -d vetclinic
   every 5 s, 10 retries.
+  app healthcheck: curl -f http://localhost:8080/
+  every 10 s, 5 retries, start period 40 s (no Actuator).
   Hosts inside the compose network: db, mailpit.
 end note
 

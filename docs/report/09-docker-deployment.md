@@ -67,6 +67,12 @@ db:
     timeout: 5s
     retries: 10
 app:
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost:8080/ || exit 1"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 40s
   depends_on:
     db:      { condition: service_healthy }
     mailpit: { condition: service_started }
@@ -76,6 +82,18 @@ app:
 Flyway would then fail and the app would exit. With `service_healthy` Compose starts the app only after
 `pg_isready` succeeds. Mailpit starts within a moment, and a failed e-mail would only be logged, so
 `service_started` is enough there.
+
+The **app** has its own healthcheck, so `docker compose ps` shows it as `healthy` only when it really answers:
+
+- It requests the public home page. That page also loads the latest listings, so a healthy app has finished its
+  Flyway migrations and can reach the database. `-f` makes curl fail on an HTTP error status (4xx/5xx).
+- No new dependency: there is no Spring Boot Actuator. `curl` is already part of the `eclipse-temurin:21-jre` runtime
+  image (Ubuntu based; `wget` and `bash` are there too, `nc` is not). If a later base image dropped curl, a bash
+  `/dev/tcp/localhost/8080` check would be the fallback, but it only proves that the port is open.
+- `start_period: 40s` gives the JVM, Flyway and the seed time to start. Failed checks in that period do not count.
+  After it, five failed checks in a row (about 50 s) mark the container `unhealthy`.
+- Compose only reports the status; nothing waits for it or restarts the container. If another service were added later,
+  it could use `condition: service_healthy` on `app`.
 
 ## 9.6 Per-IP limits off in Docker
 

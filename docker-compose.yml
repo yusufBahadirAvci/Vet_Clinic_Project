@@ -27,6 +27,14 @@ services:
       - "8080:8080"
     environment:
       SPRING_PROFILES_ACTIVE: docker
+    healthcheck:
+      # curl is part of the eclipse-temurin:21-jre (Ubuntu) image; no Actuator needed.
+      # The public home page also reads the latest listings, so a healthy app can reach the database.
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost:8080/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
     depends_on:
       db:
         condition: service_healthy
