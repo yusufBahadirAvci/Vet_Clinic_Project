@@ -3,8 +3,6 @@
 > Author: Ceylin (C7). Follows the presentation flow in `docs/TASKS.md`. All data comes from the seed
 > (`db/seed/V1000__demo_data.sql`, `V1001__demo_pets_vaccines_adoptions.sql`); its dates are relative to the
 > current day, so the statuses below are the same on any day the database is freshly created.
->
-> Steps marked **(Y6)** need the application approval from task Y6. Until Y6 is merged, skip them.
 
 ## Before the presentation (10 minutes earlier)
 
@@ -19,7 +17,7 @@
    - **Mailpit:** http://localhost:8025
    - IntelliJ with `docs/uml/png/class-notification.png` and `docs/uml/png/adoption-state.png`
 3. Zoom the browser to about 125% so the room can read it.
-4. Do **not** press "Send vaccination reminders now" during the rehearsal, or step 6 shows "No new reminders". If it happened, repeat step 1.
+4. Do **not** press "Send vaccination reminders now" or approve an application during the rehearsal, or sections 2 and 5 show a different result. If it happened, repeat step 1.
 
 ## Accounts used
 
@@ -51,20 +49,20 @@
 3. Show the cards: owners, pets, vaccinations due within 7 days, pending applications.
 4. **Listings** → Thumper → Deniz Ak's application is in the list.
 5. Show the buttons: only the transitions that are valid for an ACTIVE listing are shown (State pattern).
-6. **(Y6)** Press **Approve** → you are sent to the new owner's page: "Thumper was transferred to Deniz Ak." A new OWNER was created because the phone was not registered.
-7. **(Y6)** Open Thumper's pet page → **Add vaccination** → Rabies → the next dose fills in automatically one year later → save.
-8. **SMS outbox** (`/vet/sms-outbox`) → **(Y6)** the welcome message to `+90555*****43` is there.
+6. Press **Approve** next to Deniz Ak → confirm the dialog ("Approve the application of Deniz Ak? Thumper will be transferred to them and the other pending applications will be rejected.") → you land on the new owner's page with "Thumper was transferred to Deniz Ak."
+7. *Say:* "No user had this phone number, so a new owner account was created in the same transaction as the transfer. If the contact had belonged to an existing owner, the pet would have gone to that account without changing its details; a staff contact is refused."
+8. Open **Thumper** from the owner's page → **Add vaccination** → Rabies → the next due date fills in one year later → **Add vaccination**.
+9. **SMS outbox** → the welcome message to `+905559876543`: "Congratulations! Thumper is now yours. …" with how to log in with a code (the account is new).
 
-Without Y6, show instead: **Pets** → Max → vaccination timeline with the overdue Rabies dose.
-
-## 3. New owner: log in by phone and see the vaccination card (1 min) · Window B **(Y6)**
+## 3. New owner: log in by phone and see the vaccination card (1 min) · Window B
 
 1. **Log in** → `0555 987 65 43`.
-2. Window A, **SMS outbox** → reload → copy the code from the newest message.
+2. Window A, **SMS outbox** → reload → the code is on its own line in the newest message; copy it.
 3. Window B → paste the code → **My pets** → Thumper card.
-4. Open Thumper → identity card and the Rabies vaccination added in step 2.
+4. Open Thumper → identity card and the Rabies vaccination added in section 2. **Print** shows the plain print layout.
+5. Window A, log out → **Adoption** → Thumper is no longer listed; its old address shows "This friend has found a home 🎉".
 
-Without Y6, use Ayşe Demir in Window B (code in Mailpit): **My pets** → Max has a red "Overdue" badge, Luna a yellow "Due soon" badge; open Max → vaccination card → **Print** shows the plain print layout.
+Optional (if time allows): log in as Ayşe Demir (code in Mailpit) → **My pets** → Max has a red "Overdue" badge, Luna a yellow "Due soon" badge.
 
 ## 4. Security (1 min)
 
