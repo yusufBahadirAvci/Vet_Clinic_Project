@@ -4,6 +4,7 @@ import com.vetclinic.adoption.domain.AdoptionRuleException;
 import com.vetclinic.adoption.domain.ListingAction;
 import com.vetclinic.adoption.domain.ListingStatus;
 import com.vetclinic.adoption.service.AdoptionService;
+import com.vetclinic.adoption.service.ApprovalResult;
 import com.vetclinic.common.exception.NotFoundException;
 import com.vetclinic.common.web.EnumLabels;
 import jakarta.validation.Valid;
@@ -18,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-/** Adoption listings in the vet panel. Approving and rejecting applications comes with Y6. */
+/** Adoption listings in the vet panel: status buttons and decisions on applications. */
 @Controller
 @RequestMapping("/vet/adoptions")
 public class AdoptionController {
@@ -112,6 +113,32 @@ public class AdoptionController {
         } catch (AdoptionRuleException e) {
             return backTo("/vet/adoptions/" + id, e, redirectAttributes);
         }
+    }
+
+    @PostMapping("/{id:\\d{1,18}}/applications/{applicationId:\\d{1,18}}/approve")
+    public String approve(@PathVariable Long id, @PathVariable Long applicationId,
+                          RedirectAttributes redirectAttributes) {
+        try {
+            ApprovalResult result = adoptionService.approve(id, applicationId);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    result.petName() + " was transferred to " + result.ownerName() + ".");
+            return "redirect:/vet/owners/" + result.ownerId();
+        } catch (AdoptionRuleException e) {
+            return backTo("/vet/adoptions/" + id, e, redirectAttributes);
+        }
+    }
+
+    @PostMapping("/{id:\\d{1,18}}/applications/{applicationId:\\d{1,18}}/reject")
+    public String reject(@PathVariable Long id, @PathVariable Long applicationId,
+                         RedirectAttributes redirectAttributes) {
+        try {
+            adoptionService.reject(id, applicationId);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Application rejected. The applicant will be notified.");
+        } catch (AdoptionRuleException e) {
+            redirectAttributes.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/vet/adoptions/" + id + "#applications";
     }
 
     private String showNewForm(Model model, Long petId) {

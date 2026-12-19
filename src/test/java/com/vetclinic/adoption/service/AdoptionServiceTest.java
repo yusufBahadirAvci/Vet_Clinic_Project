@@ -7,6 +7,8 @@ import com.vetclinic.adoption.domain.ApplicationStatus;
 import com.vetclinic.adoption.domain.ListingAction;
 import com.vetclinic.adoption.domain.ListingStatus;
 import com.vetclinic.adoption.domain.state.IllegalStateTransitionException;
+import com.vetclinic.adoption.event.ApplicationRejectedEvent;
+import com.vetclinic.adoption.event.PetAdoptedEvent;
 import com.vetclinic.adoption.repository.AdoptionApplicationRepository;
 import com.vetclinic.adoption.repository.AdoptionListingRepository;
 import com.vetclinic.adoption.web.ApplicationForm;
@@ -21,7 +23,9 @@ import com.vetclinic.pet.domain.Pet;
 import com.vetclinic.pet.domain.Species;
 import com.vetclinic.pet.repository.PetRepository;
 import com.vetclinic.support.TestData;
+import com.vetclinic.user.domain.Role;
 import com.vetclinic.user.domain.User;
+import com.vetclinic.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,6 +34,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -47,8 +52,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -66,6 +73,10 @@ class AdoptionServiceTest {
     private PetRepository petRepository;
     @Mock
     private CurrentUserService currentUserService;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private ApplicationEventPublisher events;
 
     private final User vet = TestData.vet("Dr. Vet", "vet@example.com");
     private final User owner = TestData.owner("Ayşe Demir", "ayse@example.com");
@@ -74,10 +85,12 @@ class AdoptionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AdoptionService(listingRepository, applicationRepository, petRepository, currentUserService,
-                new ContactNormalizer(), CLOCK);
+        service = new AdoptionService(listingRepository, applicationRepository, petRepository, userRepository,
+                currentUserService, new ContactNormalizer(), events, CLOCK);
         pet = TestData.pet("Buddy", Species.DOG, null);
         pet.setId(1L);
+        vet.setId(50L);
+        owner.setId(51L);
     }
 
     // --- create ---
@@ -345,6 +358,285 @@ class AdoptionServiceTest {
         form.setKvkkConsent(false);
 
         assertThat(applyErrors(form)).containsOnlyKeys("kvkkConsent");
+    }
+
+    // --- approve ---
+
+    @Test
+    void approveTransfersThePetToTheExistingOwnerWithThatEmail() {
+        AdoptionListing listing = locked(ListingStatus.ACTIVE);
+        AdoptionApplication application = pending(10L, "Ayşe D.", "ayse@example.com", "+905321234567");
+        when(userRepository.findByEmail("ayse@example.com")).thenReturn(Optional.of(owner));
+
+        ApprovalResult result = service.approve(7L, 10L);
+
+        assertThat(result).isEqualTo(new ApprovalResult("Buddy", 51L, "Ayşe Demir", false));
+        assertThat(pet.getOwner()).isSameAs(owner);
+        assertThat(listing.getStatus()).isEqualTo(ListingStatus.ADOPTED);
+        assertThat(listing.getUpdatedAt()).isEqualTo(OffsetDateTime.now(CLOCK));
+        assertThat(application.getStatus()).isEqualTo(ApplicationStatus.APPROVED);
+        assertThat(application.getDecidedAt()).isEqualTo(OffsetDateTime.now(CLOCK));
+        // the existing owner's contact details and name stay as they are
+        assertThat(owner.getEmail()).isEqualTo("ayse@example.com");
+        assertThat(owner.getPhone()).isNull();
+        assertThat(owner.getFullName()).isEqualTo("Ayşe Demir");
+        verify(userRepository, never()).saveAndFlush(any());
+        verify(userRepository, never()).findByPhone(any());
+        verify(events).publishEvent(new PetAdoptedEvent(7L, 1L, 51L, false));
+    }
+
+    @Test
+    void approveFindsTheOwnerByPhoneWhenTheEmailIsUnknown() {
+        locked(ListingStatus.RESERVED);
+        pending(10L, "Ayşe", "new@example.com", "+905321234567");
+        when(userRepository.findByEmail("new@example.com")).thenReturn(Optional.empty());
+        when(userRepository.findByPhone("+905321234567")).thenReturn(Optional.of(owner));
+
+        assertThat(service.approve(7L, 10L).ownerId()).isEqualTo(51L);
+
+        assertThat(pet.getOwner()).isSameAs(owner);
+        assertThat(owner.getEmail()).isEqualTo("ayse@example.com");
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void approveCreatesANewOwnerWhenNoUserHasTheContacts() {
+        locked(ListingStatus.ACTIVE);
+        pending(10L, "Kerem Yıldız", "kerem@example.com", "+905321234567");
+        when(userRepository.saveAndFlush(any())).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(60L);
+            return u;
+        });
+
+        ApprovalResult result = service.approve(7L, 10L);
+
+        assertThat(result).isEqualTo(new ApprovalResult("Buddy", 60L, "Kerem Yıldız", true));
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).saveAndFlush(saved.capture());
+        User created = saved.getValue();
+        assertThat(created.getRole()).isEqualTo(Role.OWNER);
+        assertThat(created.isActive()).isTrue();
+        assertThat(created.getFullName()).isEqualTo("Kerem Yıldız");
+        assertThat(created.getEmail()).isEqualTo("kerem@example.com");
+        assertThat(created.getPhone()).isEqualTo("+905321234567");
+        assertThat(created.getKvkkConsentAt()).isEqualTo(OffsetDateTime.now(CLOCK));
+        assertThat(pet.getOwner()).isSameAs(created);
+        verify(events).publishEvent(new PetAdoptedEvent(7L, 1L, 60L, true));
+    }
+
+    @Test
+    void emailOfOneUserAndPhoneOfAnotherTransfersToTheEmailOwnerWithoutTouchingEither() {
+        locked(ListingStatus.ACTIVE);
+        User userA = TestData.owner("User A", "a@example.com");     // has no phone
+        userA.setId(61L);
+        User userB = TestData.owner("User B", null);
+        userB.setId(62L);
+        userB.setPhone("+905321234567");
+        pending(10L, "Applicant", "a@example.com", "+905321234567");
+        when(userRepository.findByEmail("a@example.com")).thenReturn(Optional.of(userA));
+
+        assertThat(service.approve(7L, 10L).ownerId()).isEqualTo(61L);
+
+        assertThat(pet.getOwner()).isSameAs(userA);
+        assertThat(userA.getPhone()).isNull();                       // B's phone is not copied → no unique error
+        assertThat(userB.getPhone()).isEqualTo("+905321234567");
+        verify(userRepository, never()).saveAndFlush(any());
+        verify(userRepository, never()).save(any());
+        verify(userRepository, never()).findByPhone(any());
+    }
+
+    @Test
+    void approveRejectsTheOtherPendingApplicationsAndPublishesOneEventEach() {
+        locked(ListingStatus.ACTIVE);
+        AdoptionApplication approved = pending(10L, "Ayşe", "ayse@example.com", null);
+        AdoptionApplication other1 = application(11L, ApplicationStatus.PENDING);
+        AdoptionApplication other2 = application(12L, ApplicationStatus.PENDING);
+        when(userRepository.findByEmail("ayse@example.com")).thenReturn(Optional.of(owner));
+        when(applicationRepository.findAllByListingIdAndStatus(7L, ApplicationStatus.PENDING))
+                .thenReturn(List.of(approved, other1, other2));
+
+        service.approve(7L, 10L);
+
+        assertThat(approved.getStatus()).isEqualTo(ApplicationStatus.APPROVED);
+        assertThat(List.of(other1, other2)).allSatisfy(a -> {
+            assertThat(a.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+            assertThat(a.getDecidedAt()).isEqualTo(OffsetDateTime.now(CLOCK));
+        });
+        var order = inOrder(events);
+        order.verify(events).publishEvent(new PetAdoptedEvent(7L, 1L, 51L, false));
+        order.verify(events).publishEvent(new ApplicationRejectedEvent(11L));
+        order.verify(events).publishEvent(new ApplicationRejectedEvent(12L));
+        verify(events, never()).publishEvent(new ApplicationRejectedEvent(10L));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ListingStatus.class, names = {"DRAFT", "ADOPTED", "CLOSED"})
+    void approveFailsWhenTheListingIsNotActiveOrReserved(ListingStatus status) {
+        AdoptionListing listing = locked(status);
+        AdoptionApplication application = pending(10L, "Ayşe", "ayse@example.com", null);
+
+        assertThatThrownBy(() -> service.approve(7L, 10L)).isInstanceOf(IllegalStateTransitionException.class);
+
+        assertNothingChanged(listing, application, status);
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    void contactOfAStaffAccountCannotAdopt() {
+        AdoptionListing listing = locked(ListingStatus.ACTIVE);
+        AdoptionApplication application = pending(10L, "Dr. Vet", "vet@example.com", null);
+        when(userRepository.findByEmail("vet@example.com")).thenReturn(Optional.of(vet));
+
+        assertThatThrownBy(() -> service.approve(7L, 10L))
+                .isInstanceOf(AdoptionRuleException.class).hasMessage(AdoptionService.STAFF_CONTACT);
+
+        assertNothingChanged(listing, application, ListingStatus.ACTIVE);
+        assertThat(vet.getRole()).isEqualTo(Role.VET);
+    }
+
+    @Test
+    void phoneOfAStaffAccountCannotAdoptEither() {
+        locked(ListingStatus.ACTIVE);
+        vet.setPhone("+905321234567");
+        pending(10L, "Someone", null, "+905321234567");
+        when(userRepository.findByPhone("+905321234567")).thenReturn(Optional.of(vet));
+
+        assertThatThrownBy(() -> service.approve(7L, 10L)).hasMessage(AdoptionService.STAFF_CONTACT);
+        assertThat(pet.getOwner()).isNull();
+    }
+
+    @Test
+    void deactivatedOwnerIsNotReactivatedAndNothingIsTransferred() {
+        AdoptionListing listing = locked(ListingStatus.ACTIVE);
+        owner.setActive(false);
+        AdoptionApplication application = pending(10L, "Ayşe", "ayse@example.com", null);
+        when(userRepository.findByEmail("ayse@example.com")).thenReturn(Optional.of(owner));
+
+        assertThatThrownBy(() -> service.approve(7L, 10L))
+                .isInstanceOf(AdoptionRuleException.class).hasMessage(AdoptionService.OWNER_INACTIVE);
+
+        assertThat(owner.isActive()).isFalse();
+        assertNothingChanged(listing, application, ListingStatus.ACTIVE);
+    }
+
+    @Test
+    void contactRegisteredInTheMeantimeIsAClearError() {
+        locked(ListingStatus.ACTIVE);
+        pending(10L, "Kerem", "kerem@example.com", null);
+        when(userRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("unique"));
+
+        assertThatThrownBy(() -> service.approve(7L, 10L)).hasMessage(AdoptionService.CONTACT_CONFLICT);
+        verifyNoInteractions(events);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ApplicationStatus.class, names = {"APPROVED", "REJECTED"})
+    void decidedApplicationCannotBeDecidedAgain(ApplicationStatus status) {
+        AdoptionListing listing = locked(ListingStatus.ACTIVE);
+        AdoptionApplication decided = application(10L, status);
+        when(applicationRepository.findByIdAndListingId(10L, 7L)).thenReturn(Optional.of(decided));
+
+        assertThatThrownBy(() -> service.approve(7L, 10L)).hasMessage(AdoptionService.ALREADY_DECIDED);
+        assertThatThrownBy(() -> service.reject(7L, 10L)).hasMessage(AdoptionService.ALREADY_DECIDED);
+
+        assertThat(decided.getStatus()).isEqualTo(status);
+        assertThat(listing.getStatus()).isEqualTo(ListingStatus.ACTIVE);
+        verifyNoInteractions(events, userRepository);
+    }
+
+    @Test
+    void applicationOfAnotherListingIsNotFound() {
+        locked(ListingStatus.ACTIVE);
+
+        assertThatThrownBy(() -> service.approve(7L, 99L)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.reject(7L, 99L)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.approve(98L, 10L)).isInstanceOf(NotFoundException.class);
+        verifyNoInteractions(events);
+    }
+
+    // --- reject and close ---
+
+    @Test
+    void rejectSetsTheDecisionTimeAndPublishesTheEvent() {
+        AdoptionListing listing = locked(ListingStatus.ACTIVE);
+        AdoptionApplication application = pending(10L, "Kerem", "kerem@example.com", null);
+
+        service.reject(7L, 10L);
+
+        assertThat(application.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+        assertThat(application.getDecidedAt()).isEqualTo(OffsetDateTime.now(CLOCK));
+        assertThat(listing.getStatus()).isEqualTo(ListingStatus.ACTIVE);
+        verify(events).publishEvent(new ApplicationRejectedEvent(10L));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ListingStatus.class, names = {"ACTIVE", "RESERVED"})
+    void closingAListingRejectsItsPendingApplications(ListingStatus status) {
+        locked(status);
+        AdoptionApplication first = application(11L, ApplicationStatus.PENDING);
+        AdoptionApplication second = application(12L, ApplicationStatus.PENDING);
+        when(applicationRepository.findAllByListingIdAndStatus(7L, ApplicationStatus.PENDING))
+                .thenReturn(List.of(first, second));
+
+        assertThat(service.transition(7L, ListingAction.CLOSE)).isEqualTo(ListingStatus.CLOSED);
+
+        assertThat(List.of(first, second)).allSatisfy(a -> {
+            assertThat(a.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+            assertThat(a.getDecidedAt()).isEqualTo(OffsetDateTime.now(CLOCK));
+        });
+        verify(events).publishEvent(new ApplicationRejectedEvent(11L));
+        verify(events).publishEvent(new ApplicationRejectedEvent(12L));
+    }
+
+    @Test
+    void otherTransitionsLeaveTheApplicationsAlone() {
+        locked(ListingStatus.ACTIVE);
+
+        service.transition(7L, ListingAction.RESERVE);
+
+        verify(applicationRepository, never()).findAllByListingIdAndStatus(any(), any());
+        verifyNoInteractions(events);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ListingStatus.class)
+    void approveButtonsOnlyWhileTheStateAllowsCompletion(ListingStatus status) {
+        when(listingRepository.findById(7L)).thenReturn(Optional.of(listing(status)));
+
+        assertThat(service.getDetails(7L).approvable())
+                .isEqualTo(status == ListingStatus.ACTIVE || status == ListingStatus.RESERVED);
+    }
+
+    private void assertNothingChanged(AdoptionListing listing, AdoptionApplication application,
+                                      ListingStatus status) {
+        assertThat(pet.getOwner()).isNull();
+        assertThat(listing.getStatus()).isEqualTo(status);
+        assertThat(listing.getUpdatedAt()).isEqualTo(OLD);
+        assertThat(application.getStatus()).isEqualTo(ApplicationStatus.PENDING);
+        assertThat(application.getDecidedAt()).isNull();
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(events);
+    }
+
+    /** A pending application of listing 7 that {@code findByIdAndListingId} returns. */
+    private AdoptionApplication pending(Long id, String name, String email, String phone) {
+        AdoptionApplication application = application(id, ApplicationStatus.PENDING);
+        application.setApplicantName(name);
+        application.setApplicantEmail(email);
+        application.setApplicantPhone(phone);
+        when(applicationRepository.findByIdAndListingId(id, 7L)).thenReturn(Optional.of(application));
+        return application;
+    }
+
+    private static AdoptionApplication application(Long id, ApplicationStatus status) {
+        AdoptionApplication application = new AdoptionApplication();
+        application.setId(id);
+        application.setApplicantName("Applicant " + id);
+        application.setApplicantEmail("applicant" + id + "@example.com");
+        application.setKvkkConsent(true);
+        application.setStatus(status);
+        return application;
     }
 
     private Map<String, String> applyErrors(ApplicationForm form) {

@@ -36,8 +36,8 @@ the demo. The per-code attempt limit in the database stays on everywhere.
 
 ## 3.3 KVKK (Turkish personal data law)
 
-- A privacy notice is published at `/privacy` and linked from the footer and from the owner form in the vet panel.
-- Consent is required before personal data is stored: a veterinarian must confirm consent when creating an owner (`kvkk_consent_at`). The public adoption application will require the same consent box (task Y5; the table already has the `kvkk_consent` column).
+- A privacy notice is published at `/privacy` and linked from the footer, the owner form in the vet panel and the adoption application form.
+- Consent is required before personal data is stored: a veterinarian must confirm consent when creating an owner (`kvkk_consent_at`), and a visitor cannot send an adoption application without ticking the consent box (`kvkk_consent`).
 - Data kept is the minimum the clinic needs: name, one contact, pets and vaccinations.
 - Owners can only see their own data; logs hold no codes and no full contact details.
 - Users are deactivated, not deleted, so records stay consistent.
