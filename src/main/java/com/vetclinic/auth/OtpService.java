@@ -92,9 +92,7 @@ public class OtpService {
 
         // Sent in the background after the commit: the response does not wait for SMTP and a send error cannot
         // change it (an unknown contact has no send at all, so a visible difference would reveal the account).
-        notificationDispatcher.notifyContactAfterCommit(contact, SUBJECT,
-                "Your VetClinic verification code is " + code
-                        + ". It is valid for 5 minutes. Do not share it with anyone.");
+        notificationDispatcher.notifyContactAfterCommit(contact, SUBJECT, message(code));
         log.info("OTP queued for {}", mask(contact, type));
         return contact;
     }
@@ -151,6 +149,15 @@ public class OtpService {
             return VerifyResult.INVALID;
         }
         return VerifyResult.success(user.get());
+    }
+
+    /**
+     * The code stands on its own line without punctuation, so a double-click selects only the digits
+     * (e-mail and SMS use the same text).
+     */
+    static String message(String code) {
+        return "Your VetClinic verification code:\n\n" + code
+                + "\n\nIt is valid for 5 minutes. Do not share it with anyone.";
     }
 
     private void burnHashTime(String code) {
