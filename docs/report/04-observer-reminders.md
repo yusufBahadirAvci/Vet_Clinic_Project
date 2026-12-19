@@ -16,7 +16,7 @@ object and any number of listeners react.
 | Publisher | Event | Listener | Reaction |
 |---|---|---|---|
 | `VaccineReminderJob` | `VaccineDueEvent(vaccinationId)` | `VaccineReminderListener` (`@EventListener`) | Reminder to the pet's owner |
-| `AdoptionService` (task Y6) | `PetAdoptedEvent`, `ApplicationRejectedEvent` | `AdoptionNotificationListener` (`@TransactionalEventListener(AFTER_COMMIT)`) | Welcome message to the new owner, polite refusal to the others |
+| `AdoptionService.approve`, `reject`, closing a listing | `PetAdoptedEvent`, `ApplicationRejectedEvent` | `AdoptionNotificationListener` (`@TransactionalEventListener(AFTER_COMMIT)`) | Welcome message to the new owner, polite refusal to the others |
 
 The job never sends anything. It selects what is due and announces it. Adding another reaction (for example a message
 to the clinic) means adding another listener; the job does not change.
@@ -46,12 +46,22 @@ later (the send fails or the queue is full) the claim is released, so the next r
 `AdoptionNotificationListener` listens with `@TransactionalEventListener(phase = AFTER_COMMIT)`: nothing is sent if the
 approval is rolled back. Because the SMS sender writes to `sms_outbox`, the listener runs in a new transaction
 (`@Transactional(propagation = REQUIRES_NEW)`); without it the write after commit would be lost (CLAUDE.md rule 12).
-`MessageTemplates` holds the texts; `newOwnerCreated = true` adds how to log in for the first time. The events and
-the listener exist; the code that publishes them (ownership transfer) is task Y6.
+`MessageTemplates` holds the texts; `newOwnerCreated = true` adds how to log in for the first time.
+
+The publisher is `AdoptionService` (Yusuf, task Y6). `approve` finds or creates the owner, transfers the pet, marks the
+listing ADOPTED and rejects the other pending applications in one transaction, then publishes one `PetAdoptedEvent` and
+one `ApplicationRejectedEvent` per rejected application. `reject` and closing a listing publish
+`ApplicationRejectedEvent` too. The events are published *inside* the transaction, but the listener only runs after
+the commit, so a failed approval (for example a staff contact or a contact registered in the meantime) rolls back and
+sends nothing. The new owner gets the welcome message through `notifyUser` (e-mail if they have one, otherwise SMS);
+a rejected applicant is told through `notifyContact` with the contact from the application. `AdoptionService` does
+not know how messages are sent, and the listener does not know how an approval works: they share only the event records
+in `adoption.event`, which were agreed in `CLAUDE.md` before either side was written.
 
 ## 4.6 Tests
 
 `VaccineReminderJobTest` (a dose 7 days ahead is chosen, 8 days is not, an already reminded one is not, an old dose is
 not, an ownerless pet is not), `VaccineReminderListenerTest`, `VaccineReminderConcurrencyIT` (two overlapping runs send
 one message), `VaccineReminderControllerTest`, `AdoptionNotificationListenerTest`, `AdoptionNotificationListenerIT`
-(a message is sent after commit and none after a rollback).
+(a message is sent after commit and none after a rollback), `AdoptionApprovalIT` (an approved applicant logs in with a
+code and sees the pet and its vaccinations; a failed or rolled-back approval changes nothing and sends nothing).

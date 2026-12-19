@@ -8,8 +8,8 @@ A website for a veterinary clinic, built for the Software Design course by Ceyli
 
 Owners cannot register themselves. A veterinarian creates them, or the system creates them when an adoption is approved.
 
-> Status: login, owner portal, vet panel, vaccinations, security hardening, reminders, adoption listings and
-> applications are done. Approving an application and transferring the pet to its new owner (task Y6) is in progress.
+> Status: all features are done: login, owner portal, vet panel, vaccinations, security hardening, reminders,
+> adoption listings, applications, and approval with ownership transfer.
 
 ## Tech stack
 

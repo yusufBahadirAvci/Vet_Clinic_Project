@@ -1,5 +1,6 @@
 @startuml adoption-activity
-' VetClinic – Adoption process activity diagram (C1, Ceylin)
+' VetClinic – Adoption process activity diagram
+' C1 (Ceylin), updated in C7 to match the code after Y5 and Y6 (AdoptionService, docs/decisions.md 16 and 18).
 ' Listing states: DRAFT, ACTIVE, RESERVED, ADOPTED, CLOSED (see adoption-state.puml)
 
 skinparam ActivityBackgroundColor #F7FBFF
@@ -7,19 +8,20 @@ skinparam ActivityBorderColor #4A6FA5
 
 |Visitor|
 start
-:Browse adoption listings;
+:Browse adoption listings\n(only ACTIVE and RESERVED are shown);
 :Filter by species / gender / age range;
 :View listing details;
 if (Does the listing accept applications?\n(status = ACTIVE)) then (no)
-  :See status info\n("In the meeting process" / "Found a home");
+  :See status info\nRESERVED: "Interview in progress"\nADOPTED: "This friend has found a home"\nDRAFT / CLOSED: 404 page;
   stop
 endif
 :Fill in the application form\n(full name, e-mail and/or phone,\nmessage, privacy consent);
 
 |System|
-:Normalize and validate\ncontact info (ContactNormalizer);
-if (Is there already a pending application\nfor this listing with the same contact?) then (yes)
-  :Show "You have already applied\nfor this listing";
+:Lock the listing row;
+:Normalize and validate contact info\n(ContactNormalizer; consent required);
+if (Is there already a PENDING application\nfor this listing with the same e-mail or phone?) then (yes)
+  :Show "There is already a pending application\nfor this listing with this contact.";
   stop
 endif
 :Save application as PENDING;
@@ -28,51 +30,64 @@ endif
 :See "Application received" page;
 
 |Veterinarian|
-:Review pending applications;
+:Review pending applications\n(dashboard card, listing page);
 if (Meet the applicant?) then (yes)
-  :Reserve listing for meeting\n(ACTIVE → RESERVED);
+  :Reserve listing for interview\n(ACTIVE → RESERVED);
   :Meet the applicant;
 endif
 
 if (Decision?) then (reject)
   |System|
-  :Application → REJECTED;
+  :Application → REJECTED (decided_at = now);
   :Publish ApplicationRejectedEvent;
-  :Send polite rejection\nnotification to applicant;
   |Veterinarian|
   if (Is the listing RESERVED?) then (yes)
     :Put listing back online\n(RESERVED → ACTIVE);
   endif
 else (approve)
   |System|
-  :Look up user by the application's\ne-mail / phone;
+  :Lock the listing row;
+  if (Application PENDING and listing\nACTIVE or RESERVED?) then (no)
+    :Show the rule as an error\n(nothing is changed);
+    stop
+  endif
+  :Look up user by the application's e-mail,\nthen by its phone;
   if (User found?) then (no)
-    :Create new OWNER\n(consent time = now);
+    :Create new OWNER from the application\n(kvkk_consent_at = now);
   else (yes)
     if (Is the user a VET?) then (yes)
-      :Error: "This contact info\nbelongs to a staff account";
+      :Error: "This contact belongs\nto a staff account.";
       stop
+    elseif (Is the owner deactivated?) then (yes)
+      :Error: "This owner account is deactivated.\nReactivate it first.";
+      stop
+    else (active OWNER)
+      :Use the account as it is\n(name and contacts are not changed);
     endif
   endif
   :Set the new owner on the pet\n(vaccination history is kept);
   :Listing → ADOPTED;
-  :Application → APPROVED;
-  :Other PENDING applications\nfor this listing → REJECTED;
+  :Application → APPROVED (decided_at = now);
+  :Publish PetAdoptedEvent;
+  :Other PENDING applications for this listing\n→ REJECTED, publish ApplicationRejectedEvent each;
   note right
-    All steps up to here run in a single
-    transaction; notifications are sent
-    after commit (AFTER_COMMIT).
+    All steps from the lock up to here run
+    in one transaction. An error rolls
+    everything back and no event reaches
+    the listeners.
   end note
-  fork
-    :Publish PetAdoptedEvent;
-    :Send welcome notification\nto the new owner;
-  fork again
-    :Publish ApplicationRejectedEvent\nfor each rejection;
-    :Send notifications\nto rejected applicants;
-  end fork
   |Veterinarian|
-  :See the new owner's detail page\n("Pamuk was transferred to Ayşe Yılmaz");
+  :See the new owner's detail page\n("Thumper was transferred to Deniz Ak.");
 endif
+
+|System|
+:Transaction commits;
+:AdoptionNotificationListener (AFTER_COMMIT)\nwelcome message to the new owner,\npolite rejection to each rejected applicant;
+note right
+  Closing a listing (ACTIVE or RESERVED → CLOSED)
+  also rejects its pending applications and
+  publishes ApplicationRejectedEvent for each.
+end note
 stop
 
 @enduml
