@@ -11,6 +11,18 @@ Owners cannot register themselves. A veterinarian creates them, or the system cr
 > Status: all features are done: login, owner portal, vet panel, vaccinations, security hardening, reminders,
 > adoption listings, applications, and approval with ownership transfer.
 
+## Screenshots
+
+Taken with the demo data from `db/seed`. All images are in `docs/screenshots`.
+
+| Home page | Log in with a one-time code |
+|---|---|
+| ![Home page with the hero section, latest listings and how it works](docs/screenshots/home.png) | ![Login page asking for an e-mail address or mobile number](docs/screenshots/login.png) |
+| **Adoption listings** | **Adoption listing and application form** |
+| ![Adoption listings with filters](docs/screenshots/adoptions.png) | ![One adoption listing with the application form](docs/screenshots/adoption-detail.png) |
+| **Owner portal: vaccination card** | **Vet panel: dashboard** |
+| ![Vaccination card of a pet with due and overdue doses](docs/screenshots/vaccination-card.png) | ![Vet dashboard with owner, pet, due vaccination and pending application counts](docs/screenshots/vet-dashboard.png) |
+
 ## Tech stack
 
 Java 21, Spring Boot 4.1 (Maven), Thymeleaf + Bootstrap 5, Spring Security (session based, no JWT), Spring Data JPA,
