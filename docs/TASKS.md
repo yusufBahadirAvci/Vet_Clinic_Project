@@ -461,6 +461,17 @@ Aşağıdakileri `CLAUDE.md` ve bu dosyadaki haliyle onaylayın; değişiklik va
 5. Rapor bölümleri: veritabanı tasarımı ve normalizasyon, sahiplendirme modülü, State deseni, Docker/dağıtım, Git iş akışı (PR geçmişinden ekran görüntüsü).
 6. Sunum slaytları taslağı (12–15 slayt): problem → aktörler/use case → mimari → ER → giriş akışı (sequence) → desenler (Strategy, State, Observer, Facade) → güvenlik → canlı demo → test/CI → öğrendiklerimiz.
 
+## C8 – Ders kontrol listesi: resilience, C4, ADR, mimari belgesi (Ceylin)
+**Branch:** `feature/c8-resilience-docs`
+
+Ders reposundaki (`aligunesgit/software-design-and-architecture`) proje kontrol listesinde eksik kalan maddeler için.
+1. **M8 + M10:** `RetryingNotificationSender` (Decorator): başarısız e-postayı 3 kez dener (1 sn, 2 sn bekleyerek). `NotificationSenderConfig` `EmailSender`'ı bununla sarar. Yeni bağımlılık yok. Ayarlar `vetclinic.notification.retry.*`; testlerde 1 deneme.
+2. **Testler:** `RetryingNotificationSenderTest` (ilk denemede başarı, iki hata sonra başarı ve bekleme süreleri, son denemede vazgeçme, 1 deneme = retry yok, interrupt, maskeli log, geçersiz ayarlar), `NotificationSenderConfigTest`.
+3. **C4 diyagramları:** `docs/uml/c4-context.puml`, `docs/uml/c4-container.puml` (PNG'leri `docs/uml/png/` altına IntelliJ'den).
+4. **ADR'ler:** `docs/adr/` (0001 OTP girişi, 0002 session, 0003 tek servis, 0004 retry).
+5. **`docs/architecture.md`:** design brief, mimari stil (M5), bounded context'ler (M6), neden tek servis (M7), resilience (M8), kalite senaryosu ve refactor (M10, SOLID önce/sonra).
+6. README, `docs/uml/README.md`, `docs/decisions.md` (karar 19) ve `class-notification.puml` güncellendi.
+
 ## Ortak bitiş (ikiniz birlikte)
 - [ ] Demo videosu kaydı (3–4 dk, yedek olarak)
 - [ ] Rapor birleştirme ve son okuma

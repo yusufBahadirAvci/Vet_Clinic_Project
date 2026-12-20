@@ -1,6 +1,6 @@
 @startuml class-notification
 !pragma layout smetana
-title VetClinic – Notification Layer (Strategy + Factory, background sending, listeners)
+title VetClinic – Notification Layer (Strategy + Factory + Decorator, background sending, listeners)
 
 skinparam classAttributeIconSize 0
 
@@ -97,7 +97,21 @@ package "com.vetclinic.notification" {
     + send(destination : String, subject : String, body : String) : void
   }
 
-  class EmailSender <<Component>> {
+  class RetryingNotificationSender <<Decorator>> {
+    - delegate : NotificationSender
+    - maxAttempts : int
+    - initialDelay : Duration
+    - multiplier : double
+    + channel() : Channel
+    + send(destination : String, subject : String, body : String) : void
+  }
+  note right of RetryingNotificationSender
+    **Decorator:** wraps another sender and tries a failed
+    send again (3 tries, waits of 1 s and 2 s).
+    Used for EMAIL (ADR 0004).
+  end note
+
+  class EmailSender {
     - mailSender : JavaMailSender
     + channel() : Channel
     + send(destination : String, subject : String, body : String) : void
@@ -130,6 +144,9 @@ package "com.vetclinic.notification.config" {
   class NotificationExecutorConfig <<Configuration>> {
     + asyncEmailExecutor() : TaskExecutor
     + asyncSmsExecutor() : TaskExecutor
+  }
+  class NotificationSenderConfig <<Configuration>> {
+    + emailNotificationSender(mailSender, maxAttempts, initialDelayMs, multiplier) : NotificationSender
   }
 }
 
@@ -172,6 +189,10 @@ NotificationService --> NotificationSenderFactory : uses
 NotificationSenderFactory o--> "1..*" NotificationSender : senders by channel
 NotificationSender .right.> Channel
 
+RetryingNotificationSender .up.|> NotificationSender
+RetryingNotificationSender o--> "1" NotificationSender : delegate
+NotificationSenderConfig ..> RetryingNotificationSender : creates
+NotificationSenderConfig ..> EmailSender : wraps
 EmailSender .up.|> NotificationSender
 MockSmsSender .up.|> NotificationSender
 NetgsmSmsSender .up[dashed].|> NotificationSender

@@ -126,3 +126,12 @@
   - `PetAdoptedEvent` is published once and `ApplicationRejectedEvent` once per rejected application, inside the transaction. The listeners use `@TransactionalEventListener(AFTER_COMMIT)`, so a rollback sends nothing (tested in `AdoptionApprovalIT`).
   - URLs: `POST /vet/adoptions/{id}/applications/{applicationId}/approve` and `.../reject`. Both ask for confirmation through `data-confirm` (`static/js/app.js`). After approval the vet is sent to the new owner's page.
 - **Rationale:** an existing account is never changed by data a visitor typed, a staff or deactivated account cannot silently receive a pet, and notifications describe only decisions that were really saved.
+
+## 19. Retry for sending e-mail; architecture decision records
+
+- **Date:** 2026-12-20
+- **Decision:** `EmailSender` is wrapped in `RetryingNotificationSender` (3 tries, waits of 1 s and 2 s), built in
+  `NotificationSenderConfig`; no new dependency. Larger decisions are now also written as architecture decision
+  records (Context, Decision, Consequences) in `docs/adr/`.
+- **Rationale:** a short mail server outage lost login codes and reminders (quality scenario in
+  `docs/architecture.md`). Details and trade-offs: ADR 0004.

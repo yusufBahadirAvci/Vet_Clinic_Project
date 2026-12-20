@@ -1,0 +1,43 @@
+@startuml c4-context
+!pragma layout smetana
+title VetClinic - System Context (C4 level 1)
+
+skinparam defaultTextAlignment center
+skinparam shadowing false
+skinparam ArrowColor #555555
+skinparam actor {
+  BackgroundColor #08427B
+  BorderColor #073B6F
+}
+skinparam rectangle {
+  BackgroundColor<<system>> #1168BD
+  FontColor<<system>> #FFFFFF
+  BorderColor<<system>> #0B4884
+  BackgroundColor<<external>> #999999
+  FontColor<<external>> #FFFFFF
+  BorderColor<<external>> #8A8A8A
+  StereotypeFontColor #FFFFFF
+}
+
+actor "Visitor\n<size:11>Not logged in. Browses adoption</size>\n<size:11>listings and applies.</size>" as visitor
+actor "Pet owner\n<size:11>Logs in with a one-time code.</size>\n<size:11>Sees own pets and vaccination cards.</size>" as owner
+actor "Veterinarian\n<size:11>Logs in with a one-time code.</size>\n<size:11>Manages owners, pets, vaccinations</size>\n<size:11>and listings.</size>" as vet
+
+rectangle "<b>VetClinic</b>\n[Software system]\n\nWeb application of the clinic: login with\none-time codes, owner portal, vet panel,\nadoption, vaccination reminders." <<system>> as vetclinic
+
+rectangle "<b>Mail server (SMTP)</b>\n[External system]\n\nDelivers login codes, reminders and\nadoption results. Mailpit in the demo." <<external>> as mail
+rectangle "<b>SMS gateway</b>\n[External system, not connected yet]\n\nSMS messages are stored in the\nsms_outbox table (MockSmsSender)." <<external>> as sms
+
+visitor --> vetclinic : Browses listings, applies\n[HTTPS]
+owner --> vetclinic : Logs in, views pets\n[HTTPS]
+vet --> vetclinic : Logs in, manages records\n[HTTPS]
+vetclinic --> mail : Sends e-mails\n[SMTP, 5 s timeout, up to 3 tries]
+vetclinic ..> sms : Would send SMS\n[future provider]
+mail ..> owner : Delivers e-mails to
+
+legend right
+  Blue box: the system we built
+  Grey box: external system
+  Dashed line: not connected yet / delivery outside the system
+endlegend
+@enduml

@@ -14,6 +14,8 @@ Class and method names in the diagrams match `CLAUDE.md` and `docs/TASKS.md`; wh
 | `class-adoption-state.puml` | Class | Listing states (State) | Yusuf (Y1) |
 | `adoption-state.puml` | State | Listing lifecycle | Yusuf (Y1) |
 | `deployment.puml` | Deployment | Docker Compose: app, db, mailpit | Yusuf (Y1) |
+| `c4-context.puml` | C4 level 1 | Users, VetClinic, mail server, future SMS gateway | Ceylin (C8) |
+| `c4-container.puml` | C4 level 2 | Web application, notification threads, reminder job, database, mail server | Ceylin (C8) |
 
 Use case numbers match the requirements (FR/NFR) in `docs/requirements.md`.
 

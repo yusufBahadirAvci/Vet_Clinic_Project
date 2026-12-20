@@ -8,6 +8,12 @@ A website for a veterinary clinic, built for the Software Design course by Ceyli
 
 Owners cannot register themselves. A veterinarian creates them, or the system creates them when an adoption is approved.
 
+**Quality attributes that matter most:** security and privacy (owners see only their own records, no personal data
+in logs), modifiability (a new notification channel or listing status is one new class), deployability (one command
+starts everything) and availability of notifications (a login code still arrives after a short mail server outage).
+The design brief, architectural style, bounded contexts and the quality scenario are in `docs/architecture.md`;
+architecture decision records are in `docs/adr`.
+
 > Status: all features are done: login, owner portal, vet panel, vaccinations, security hardening, reminders,
 > adoption listings, applications, and approval with ownership transfer.
 
@@ -90,7 +96,8 @@ com.vetclinic
 └── common        ContactNormalizer, AgeFormatter, LogMasker, error handling, Clock, home page
 ```
 
-Diagrams are in `docs/uml` (PlantUML sources and PNG exports, see `docs/uml/README.md`). Requirements are in `docs/requirements.md`.
+Diagrams are in `docs/uml` (PlantUML sources and PNG exports, see `docs/uml/README.md`), including C4 context and container
+diagrams (`c4-context.puml`, `c4-container.puml`). Requirements are in `docs/requirements.md`.
 
 ### Design patterns
 
@@ -98,6 +105,7 @@ Diagrams are in `docs/uml` (PlantUML sources and PNG exports, see `docs/uml/READ
 |---|---|---|---|
 | Strategy | `NotificationSender`, `EmailSender`, `MockSmsSender` | `notification/` | E-mail and SMS are interchangeable ways to deliver a message. A real SMS provider is one more class, nothing else changes. |
 | Factory | `NotificationSenderFactory` | `notification/NotificationSenderFactory.java` | Picks the sender for a channel from the senders Spring injects. |
+| Decorator | `RetryingNotificationSender` | `notification/RetryingNotificationSender.java` | Adds retries with backoff to any sender. `EmailSender` is wrapped in it, so a short mail server outage does not lose a login code (ADR 0004). |
 | Facade | `PetProfileFacade` | `pet/service/PetProfileFacade.java` | One call builds the pet page (pet, vaccinations, status, age) so the controller stays thin. |
 | Observer | `VaccineReminderJob`, `VaccineDueEvent`, `VaccineReminderListener` | `vaccination/`, `notification/listener/` | The job only announces that a dose is due; a listener decides how to notify. |
 | Observer | `PetAdoptedEvent`, `ApplicationRejectedEvent`, `AdoptionNotificationListener` | `adoption/event/`, `notification/listener/` | Adoption results are sent after the transaction commits. |
@@ -112,6 +120,8 @@ Diagrams are in `docs/uml` (PlantUML sources and PNG exports, see `docs/uml/READ
 - Owners only reach their own records. Another owner's pet returns 404, not 403 (`findByIdAndOwnerId`).
 - A deactivated user is logged out on the next request.
 - Logs never contain codes, full phone numbers or full e-mail addresses (`LogMasker`).
+- E-mails are sent in the background after the transaction commits, with a 5 second SMTP timeout and up to 3 tries
+  (waits of 1 s and 2 s), so a slow or briefly unavailable mail server neither blocks a page nor loses the message.
 
 ## Tests
 

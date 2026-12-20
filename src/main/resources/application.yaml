@@ -42,3 +42,9 @@ vetclinic:
   app:
     # Public address of the site, used for the links in e-mails and SMS. Set APP_BASE_URL in a real deployment.
     base-url: ${APP_BASE_URL:http://localhost:8080}
+  notification:
+    retry:
+      # A failed e-mail is tried again after 1 s and then 2 s (see RetryingNotificationSender and docs/adr).
+      max-attempts: 3
+      initial-delay-ms: 1000
+      multiplier: 2
