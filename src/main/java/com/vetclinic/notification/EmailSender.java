@@ -9,14 +9,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
-import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 
-/** Sends a multipart e-mail (plain text + simple HTML) through {@link JavaMailSender}. */
-@Component
+/**
+ * Sends a multipart e-mail (plain text + simple HTML) through {@link JavaMailSender}.
+ * Not a Spring bean on its own: {@code NotificationSenderConfig} wraps it in {@link RetryingNotificationSender}.
+ */
 public class EmailSender implements NotificationSender {
 
     static final String FROM_ADDRESS = "noreply@vetclinic.local";

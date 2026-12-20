@@ -32,6 +32,7 @@ AsyncNotificationDispatcher sends in the background, after commit
 - It runs on a **separate thread**, so the web response does not wait for the mail server. This also matters for security: for an unknown contact nothing is sent at all, and a visible delay would reveal that the account exists.
 - E-mail and SMS use **separate executors**, so a stuck mail server cannot delay an SMS.
 - If a send fails or the queue is full, the failure is logged with the **masked** contact and the exception class only (mail exceptions list the recipient addresses). A caller can give an `onFailure` callback; the reminder listener uses it to release the reminder so the next run tries again.
+- A failed e-mail is **tried again** before it counts as failed: `RetryingNotificationSender` (Decorator) wraps `EmailSender` and makes up to 3 tries, waiting 1 s and then 2 s. Together with the 5 second SMTP timeout this keeps a short mail server outage from losing a login code (task C8, ADR 0004, `docs/architecture.md` section 6).
 
 ## 2.4 Mock SMS and the demo
 

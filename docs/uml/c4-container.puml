@@ -1,0 +1,52 @@
+@startuml c4-container
+!pragma layout smetana
+title VetClinic - Containers (C4 level 2)
+
+skinparam defaultTextAlignment center
+skinparam shadowing false
+skinparam ArrowColor #555555
+skinparam actor {
+  BackgroundColor #08427B
+  BorderColor #073B6F
+}
+skinparam rectangle {
+  BackgroundColor<<container>> #438DD5
+  FontColor<<container>> #FFFFFF
+  BorderColor<<container>> #3C7FC0
+  BackgroundColor<<external>> #999999
+  FontColor<<external>> #FFFFFF
+  BorderColor<<external>> #8A8A8A
+  StereotypeFontColor #FFFFFF
+}
+skinparam database {
+  BackgroundColor #438DD5
+  FontColor #FFFFFF
+  BorderColor #3C7FC0
+}
+
+actor "Visitor, pet owner\nor veterinarian" as user
+
+rectangle "VetClinic" as vc {
+  rectangle "<b>Web application</b>\n[Java 21, Spring Boot 4.1, Thymeleaf,\nSpring Security]\n\nServer-side rendered pages. One deployable\nwith feature modules: auth, user, pet,\nvaccination, adoption, notification." <<container>> as web
+  rectangle "<b>Notification threads</b>\n[Spring TaskExecutor, inside the web application]\n\nSend e-mail and SMS after the transaction\ncommits. Separate pools for e-mail and SMS.\nE-mail tries again on failure." <<container>> as workers
+  rectangle "<b>Reminder job</b>\n[Spring @Scheduled, inside the web application]\n\nEvery day at 09:00 Istanbul time: finds doses\ndue within 7 days, publishes VaccineDueEvent." <<container>> as job
+  database "<b>Database</b>\n[PostgreSQL 16, schema by Flyway]\n\nusers, pets, vaccines, vaccinations,\notp_codes, adoption_listings,\nadoption_applications, sms_outbox" as db
+}
+
+rectangle "<b>Mail server</b>\n[External system]\n\nSMTP. Mailpit in the demo." <<external>> as mail
+
+user --> web : Uses\n[HTTPS, session cookie, CSRF token]
+web --> db : Reads and writes\n[JDBC, JPA]
+job --> db : Claims due reminders\n[JDBC]
+web --> workers : Queues messages\n[after commit]
+job --> workers : Queues reminders\n[Observer: VaccineDueEvent]
+workers --> mail : Sends e-mails\n[SMTP]
+workers --> db : Stores SMS\n[sms_outbox]
+
+legend right
+  Blue boxes: parts of VetClinic
+  Grey box: external system
+  Notification threads and the reminder job
+  run inside the web application process.
+endlegend
+@enduml

@@ -11,3 +11,7 @@ vetclinic:
   notification:
     # Tests read the outbox right after a request, so the message is sent before the call returns.
     async: false
+    retry:
+      # No mail server runs during the integration tests; retrying would only slow them down.
+      # RetryingNotificationSenderTest covers the retry behaviour.
+      max-attempts: 1
